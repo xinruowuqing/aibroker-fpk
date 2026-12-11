@@ -52,7 +52,7 @@ aibroker-fpk/
 
 ## 构建
 
-前置：Python 3.9+ 且装了 Pillow、Go 1.25（位于 `C:\Users\95371\sdk\go1.25.0\bin\go.exe`，或用 PATH）、Git Bash（用于 `bash -n` 预检）。
+前置：Python 3.9+ 且装了 Pillow、Go 1.25（通过环境变量 `GO_EXE` 指定路径，或加入 PATH）、Git Bash（用于 `bash -n` 预检）、FPK skill（环境变量 `FPK_SKILL_DIR`）。
 
 ```bash
 python build.py            # 完整构建：Go 双架构交叉编译 -> FPK -> inspect

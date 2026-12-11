@@ -42,7 +42,7 @@ dist/                成品（gitignored，放 GitHub Release）
 
 ## 构建与验证
 
-前置：Python 3.9+（Pillow）、Go 1.25（`C:\Users\95371\sdk\go1.25.0\bin\go.exe`）、Git Bash（bash -n 预检）。
+前置：Python 3.9+（Pillow）、Go 1.25（通过环境变量 `GO_EXE` 指定，或加入 PATH）、Git Bash（bash -n 预检）、FPK skill（环境变量 `FPK_SKILL_DIR`）。
 
 ```bash
 python build.py            # 完整构建
@@ -70,7 +70,7 @@ node --check src/web/app.js && node --check src/web/term.js
 
 ## 真机与接口
 
-- x86 测试机：`100.66.1.1:3078`（FNBOX）；ARM 测试机：`100.66.1.12:3078`（OES-NAS）。
+- 真机测试：局域网内 x86 与 ARM 各一台（fnOS ≥ 1.2.x），地址不写入仓库；用 MCP 验证时密钥只放 ZCode 用户配置 `~/.zcode/cli/config.json` 的 `mcp.servers.fnos-root`，换设备同步改 URL 和密钥。
 - MCP 端点：`/mcp`，Streamable HTTP，POST-only（GET 405，DELETE 204），兼容 2025-06-18 / 2025-03-26 / 2024-11-05。
 - 管理接口（均需管理员会话）：`/admin/status`、`/admin/stats`、`/admin/tokens`、`/admin/audit`、`/admin/mcp-key`、`/admin/mcp-key/regenerate`、`/admin/settings`。
 - 飞牛应用数据目录：`/vol1/@appdata/aibroker/`，日志 `info.log` / `audit.jsonl`。

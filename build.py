@@ -19,7 +19,15 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-SKILL = Path(r"C:\Users\95371\.agents\skills\fn-fpk-builder-skill")
+
+
+def _env_path(name: str, fallback: str) -> Path:
+    p = Path(os.environ.get(name, fallback))
+    return p if p.is_absolute() else ROOT / p
+
+
+# 可用环境变量覆盖：FPK_SKILL_DIR、GO_EXE
+SKILL = _env_path("FPK_SKILL_DIR", r"C:\path\to\fn-fpk-builder-skill")
 FPK_SCRIPT = SKILL / "scripts" / "fpk.py"
 
 APPNAME = "aibroker"
@@ -27,7 +35,7 @@ VERSION = "1.1.3"
 FNPACK_VERSION = "1.2.3"
 FNPACK_SHA256 = "d7af4bd716b009c58f5bcd931615f39db121e7d4b75dc759e575c4fb2879b6ee"
 FNPACK_URL = "https://static2.fnnas.com/fnpack/fnpack-1.2.3-windows-amd64"
-GO_WINDOWS = Path(r"C:\Users\95371\sdk\go1.25.0\bin\go.exe")
+GO_WINDOWS = _env_path("GO_EXE", r"C:\path\to\go1.25.0\bin\go.exe")
 
 ARCHES = {"amd64": 62, "arm64": 183}  # ELF e_machine
 
