@@ -355,7 +355,7 @@ def main():
         digest = sha256_file(fpk)
         lines.append(f"{digest}  {fpk.name}")
         log(f"  {fpk.name}: {digest} ({fpk.stat().st_size} bytes)")
-    (dist / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (dist / "SHA256SUMS.txt").write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
     log("完成。产物在 " + str(dist))
 
 
