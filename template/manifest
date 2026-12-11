@@ -1,7 +1,7 @@
 appname                    = aibroker
 version                    = {{VERSION}}
 display_name               = AI 授权终端
-desc                       = <p>局域网 AI 两层鉴权 root 命令代理，自带管理员网页终端。MCP 身份密钥用于连接，临时授权码用于执行；AI 永远不需要知道 root 密码。</p><p>首次打开面板请设置管理员口令；授权码等同 root shell，请设置短有效期并用完吊销。请勿把服务端口暴露到公网。</p>
+desc                       = <p><b>让局域网里的 AI 安全地以 root 执行命令的管理中枢</b>——密钥分层下发、全程审计，无需暴露 SSH 密码。</p><p>🤖 <b>给 AI 用</b>：接入 MCP 后，AI 可执行装机、查日志、管理 Docker 等 root 操作。两层鉴权：「MCP 身份密钥」只管连接，「临时授权码」管执行，可设有效期与次数、随时吊销。</p><p>🖥️ <b>给自己用</b>：登录管理面板即得交互式网页终端（root shell），不必开启 SSH。</p><p>📋 <b>全程审计</b>：每条命令记录授权码、来源、退出码与耗时；支持一键开关「自动下发授权码」。</p><p>⚠️ 授权码等同 root shell，仅限可信局域网使用，请勿暴露公网。</p>
 platform                   = x86
 source                     = thirdparty
 maintainer                 = xinruowuqing

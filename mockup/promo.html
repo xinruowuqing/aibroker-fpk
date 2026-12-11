@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0}
+body{width:1280px;height:640px;overflow:hidden;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+  background:radial-gradient(900px 600px at 12% 8%,rgba(77,124,255,.22),transparent 60%),
+             radial-gradient(800px 560px at 88% 92%,rgba(35,194,160,.20),transparent 60%),
+             linear-gradient(135deg,#10141d 0%,#0b0f18 100%);
+  color:#e7edf7;display:flex;align-items:center;gap:56px;padding:0 64px}
+.left{width:470px;flex:0 0 470px}
+.badge{display:inline-flex;align-items:center;gap:10px;background:rgba(77,124,255,.14);border:1px solid rgba(77,124,255,.45);
+  color:#9db6ff;border-radius:20px;padding:6px 16px;font-size:15px;font-weight:600;margin-bottom:22px}
+.brand{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+.logo{width:64px;height:64px;border-radius:17px;background:linear-gradient(135deg,#4d7cff,#23c2a0);display:grid;place-items:center;
+  color:#fff;font-weight:700;font-size:26px;box-shadow:0 10px 30px rgba(77,124,255,.4)}
+h1{font-size:44px;letter-spacing:1px}
+.sub{font-size:19px;color:#8fa0bb;margin:10px 0 26px;line-height:1.6}
+.feats{display:flex;flex-direction:column;gap:12px}
+.feat{display:flex;gap:12px;align-items:flex-start;font-size:16px;line-height:1.5}
+.feat .ic{flex:0 0 30px;height:30px;border-radius:9px;background:rgba(35,194,160,.15);border:1px solid rgba(35,194,160,.4);
+  display:grid;place-items:center;font-size:15px}
+.feat b{color:#fff}.feat span{color:#9fb0c9}
+.feat p{margin:2px 0 0;font-size:13px;color:#71809a}
+.right{flex:1;position:relative;height:520px}
+.panel{position:absolute;top:0;left:0;right:0;bottom:0;background:#151c2c;border:1px solid #2a3550;border-radius:16px;
+  box-shadow:0 30px 80px rgba(0,0,0,.5);overflow:hidden;display:flex}
+.side{width:150px;background:#121927;border-right:1px solid #222c42;padding:14px 10px;display:flex;flex-direction:column;gap:8px}
+.side .item{display:flex;align-items:center;gap:8px;font-size:12px;color:#8fa0bb;padding:8px 10px;border-radius:8px}
+.side .item.on{background:#22305a;color:#9db6ff}
+.mainp{flex:1;padding:14px;display:flex;flex-direction:column;gap:12px}
+.chips{display:flex;gap:10px}
+.chip{flex:1;background:#1a2336;border:1px solid #2a3550;border-radius:10px;padding:10px 12px}
+.chip .k{font-size:10px;color:#8fa0bb}.chip .v{font-size:18px;font-weight:700;margin-top:4px}
+.chip .v.g{color:#5ee08b}.chip .v.b{color:#9db6ff}
+.row{display:flex;gap:12px;flex:1}
+.card{flex:1;background:#1a2336;border:1px solid #2a3550;border-radius:10px;padding:12px}
+.card h4{font-size:12px;color:#cfe0ff;margin-bottom:10px;font-weight:600}
+.trow{display:flex;justify-content:space-between;font-size:11px;color:#8fa0bb;padding:5px 0;border-bottom:1px solid #222c42}
+.tag{padding:2px 8px;border-radius:10px;font-size:10px;background:#17382a;color:#5ee08b}
+.tag.off{background:#2a2e5a;color:#aab0ff}
+.term{position:absolute;right:-24px;bottom:-30px;width:430px;height:230px;background:#0b0f18;border:1px solid #2a3550;
+  border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.6);overflow:hidden}
+.tbar{height:34px;background:#1a2336;border-bottom:1px solid #2a3550;display:flex;align-items:center;gap:8px;padding:0 12px;font-size:12px;font-weight:600}
+.tbar .dot{width:18px;height:18px;border-radius:6px;background:linear-gradient(135deg,#1dbf73,#0e9c5a);display:grid;place-items:center;color:#fff;font-size:10px}
+.tbar .st{color:#5ee08b;font-size:11px;font-weight:400;margin-left:4px}
+.tbody{padding:12px 14px;font-family:Consolas,monospace;font-size:12.5px;line-height:1.7;color:#c9d6ea}
+.p{color:#7ee2a8}.path{color:#7fb0ff}.out{color:#e7edf7}.cursor{display:inline-block;width:7px;height:13px;background:#e7edf7;vertical-align:-2px}
+</style>
+</head>
+<body>
+  <div class="left">
+    <div class="badge">⌘ 飞牛 fnOS 应用 · MCP</div>
+    <div class="brand"><div class="logo">&gt;_</div><h1>AI 授权终端</h1></div>
+    <p class="sub">让局域网里的 AI 安全地以 root 执行命令——<br>密钥分层下发，全程审计，无需暴露 SSH 密码。</p>
+    <div class="feats">
+      <div class="feat"><div class="ic">🔑</div><div><b>两层鉴权</b><p>MCP 身份密钥只管连接；每次执行还需短期临时授权码，可设次数、随时吊销。</p></div></div>
+      <div class="feat"><div class="ic">🖥️</div><div><b>网页终端</b><p>管理员登录即得交互式 root shell，页面内打开，支持 vim 与窗口自适应。</p></div></div>
+      <div class="feat"><div class="ic">📋</div><div><b>全程审计</b><p>每条命令记录授权码、来源、退出码与耗时；开关式自动下发，风险提示明确。</p></div></div>
+    </div>
+  </div>
+  <div class="right">
+    <div class="panel">
+      <div class="side">
+        <div class="item">▦ 概览</div>
+        <div class="item on">🔑 授权码</div>
+        <div class="item">▣ 终端</div>
+        <div class="item">📋 审计</div>
+        <div class="item">❔ 使用说明</div>
+      </div>
+      <div class="mainp">
+        <div class="chips">
+          <div class="chip"><div class="k">有效授权码</div><div class="v b">2</div></div>
+          <div class="chip"><div class="k">今日执行</div><div class="v">26</div></div>
+          <div class="chip"><div class="k">服务状态</div><div class="v g">● 运行中</div></div>
+        </div>
+        <div class="row">
+          <div class="card">
+            <h4>授权码列表</h4>
+            <div class="trow"><span>ZCode 笔记本</span><span class="tag">有效</span></div>
+            <div class="trow"><span>临时调试</span><span class="tag">有效</span></div>
+            <div class="trow"><span>旧设备</span><span class="tag off">已吊销</span></div>
+          </div>
+          <div class="card">
+            <h4>最近执行</h4>
+            <div class="trow"><span>auto-4f2c…</span><span>uptime</span></div>
+            <div class="trow"><span>auto-9d1d…</span><span>ls -la /var</span></div>
+            <div class="trow"><span>bc4ca6…</span><span>docker ps</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="term">
+      <div class="tbar"><div class="dot">&gt;_</div> Web 终端 <span class="st">● 已连接</span></div>
+      <div class="tbody">
+        <div><span class="p">root@OES-NAS</span><span class="path">:~#</span> <span class="out">docker ps --format '{{.Names}}'</span></div>
+        <div><span class="out">jellyfin  qbittorrent  clash</span></div>
+        <div><span class="p">root@OES-NAS</span><span class="path">:~#</span> <span class="out">smartctl -H /dev/sda | tail -1</span></div>
+        <div><span class="out">SMART overall-health self-assessment: PASSED</span></div>
+        <div><span class="p">root@OES-NAS</span><span class="path">:~#</span> <span class="cursor"></span></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
