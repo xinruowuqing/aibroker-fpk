@@ -1,0 +1,5 @@
+#!/bin/bash
+
+### This script is called by fnOS during application lifecycle.
+
+exit 0

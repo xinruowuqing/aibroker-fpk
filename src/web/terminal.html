@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>网页终端 · AI 授权终端</title>
+<link rel="stylesheet" href="/xterm/xterm.css">
+<style>
+:root{--bg:#0b0f18;--text:#e6edf7;--muted:#8b9bb4;--bar:#161d2e;--border:#26304a}
+html[data-theme="light"]{--bg:#0b0f18;--bar:#e9edf5;--text:#1c2738;--border:#d7dfeb}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+#bar{height:42px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;background:var(--bar);border-bottom:1px solid var(--border);font-size:13px}
+#bar a{color:#4d7cff;text-decoration:none}
+#status{color:var(--muted)}
+#term{position:absolute;top:42px;bottom:0;left:0;right:0;padding:10px;box-sizing:border-box}
+</style>
+<script>document.documentElement.dataset.theme=localStorage.getItem("aibroker-theme")||"light";</script>
+</head>
+<body>
+<div id="bar"><span>Web 终端 · root · 仅管理员可用</span><span><span id="status">连接中…</span> · <a href="/">返回面板</a></span></div>
+<div id="term"></div>
+<script src="/xterm/xterm.js"></script>
+<script src="/xterm/addon-fit.js"></script>
+<script src="/term.js"></script>
+<script>
+(function () {
+  window.AIBrokerTerminal({ mount: document.getElementById("term"), status: document.getElementById("status") });
+})();
+</script>
+</body>
+</html>

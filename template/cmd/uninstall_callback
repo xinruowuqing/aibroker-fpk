@@ -1,0 +1,16 @@
+#!/bin/bash
+### 卸载后执行：按向导选择保留或删除应用数据（管理员口令哈希、令牌、审计、日志）。
+
+WIZARD_DATA_ACTION="${wizard_data_action:-keep}"
+echo "卸载时，用户选择数据保留选项: ${WIZARD_DATA_ACTION}"
+
+if [ "${WIZARD_DATA_ACTION}" = "delete" ]; then
+    if [ -n "${TRIM_PKGVAR}" ] && [ -d "${TRIM_PKGVAR}" ]; then
+        echo "开始删除数据目录：${TRIM_PKGVAR}"
+        rm -rf "${TRIM_PKGVAR}"
+    fi
+else
+    echo "保留数据不动"
+fi
+
+exit 0

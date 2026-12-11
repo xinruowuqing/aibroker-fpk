@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 授权终端</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/xterm/xterm.css">
+</head>
+<body>
+<div id="auth" class="auth hidden">
+  <button id="auth-theme" class="auththeme" title="切换主题">◐ 亮色 / 暗色</button>
+  <div class="authcard">
+    <div class="authlogo">&gt;_</div>
+    <h1>AI 授权终端</h1>
+    <p class="authsub">临时授权码 · 本机 root 命令代理</p>
+    <div class="authfield"><span>🔒</span><input id="password" type="password" placeholder="管理员口令" autocomplete="current-password"></div>
+    <button id="auth-btn" class="btn primary">登录 / 初始化</button>
+    <p id="auth-err" class="err"></p>
+    <div class="authfoot">仅管理员可用 · 给 AI 的临时授权码请在面板内生成</div>
+  </div>
+</div>
+
+<div id="app" class="app hidden">
+  <aside class="sidebar">
+    <div class="brand"><span class="logo">&gt;_</span> AI 授权终端</div>
+    <nav class="nav">
+      <a data-view="overview" class="active"><span class="ic">▦</span> 概览</a>
+      <a data-view="tokens"><span class="ic">🔑</span> 授权码</a>
+      <a data-view="terminal"><span class="ic">▣</span> 终端</a>
+      <a data-view="audit"><span class="ic">📋</span> 审计</a>
+      <a data-view="guide"><span class="ic">❔</span> 使用说明</a>
+    </nav>
+    <div class="side-foot"><span id="side-ver"></span> · root 模式<br>仅局域网使用 · 请勿暴露公网</div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div><h1 id="page-title">概览</h1><div class="crumb">AI 授权终端 / 工作台</div></div>
+      <div class="tools">
+        <button class="iconbtn" id="theme-btn" title="切换主题">◐ 亮色 / 暗色</button>
+        <button class="iconbtn" id="logout">退出登录</button>
+      </div>
+    </div>
+
+    <div class="content">
+      <!-- 概览 -->
+      <div class="view active" id="view-overview">
+        <div class="warnbar">⚠ 授权码等同于本机 root shell。只发给可信 AI，设置短 TTL / 使用次数，用完及时吊销。</div>
+        <div class="stats">
+          <div class="stat"><div class="label">有效授权码</div><div class="value" id="st-active">-<small id="st-total"></small></div></div>
+          <div class="stat"><div class="label">今日执行命令</div><div class="value" id="st-exec">-<small id="st-success"></small></div></div>
+          <div class="stat"><div class="label">服务状态</div><div class="value ok" id="st-status">● 运行中</div></div>
+        </div>
+        <div class="card">
+          <h2>授权码列表</h2>
+          <table><thead><tr><th>备注</th><th>过期时间</th><th>使用</th><th>状态</th><th></th></tr></thead><tbody id="ov-tokens-body"></tbody></table>
+          <div class="pager" id="ov-tokens-pager"></div>
+        </div>
+        <div class="card">
+          <h2>最近执行 <span class="sub">不含授权码与口令</span></h2>
+          <table><thead><tr><th>时间</th><th>授权码 ID</th><th>命令</th><th>退出码</th></tr></thead><tbody id="ov-audit-body"></tbody></table>
+          <div class="pager" id="ov-audit-pager"></div>
+        </div>
+      </div>
+
+      <!-- 授权码 -->
+      <div class="view" id="view-tokens">
+        <div class="warnbar">⚠ 授权码等同于 root shell。只发给可信 AI，用完立即吊销；页面只显示明文一次。</div>
+        <div class="stats">
+          <div class="stat"><div class="label">有效授权码</div><div class="value" id="tk-active">-</div></div>
+          <div class="stat"><div class="label">今日生成</div><div class="value" id="tk-today">-</div></div>
+          <div class="stat"><div class="label">已吊销 / 过期</div><div class="value" id="tk-ended">-</div></div>
+        </div>
+        <div class="card auto-card">
+          <div class="auto-head">
+            <div><h2>自动下发授权码 <span class="sub">默认关闭</span></h2>
+              <p class="muted">开启后，已安装 MCP 的用户调用工具时无需再提供 auth_code，服务端会自动为每次调用生成一次性授权码。</p>
+            </div>
+            <label class="switch"><input id="auto-issue" type="checkbox"><span class="slider"></span></label>
+          </div>
+          <div class="auto-warn" id="auto-warn">
+            <strong>⚠ 风险提示：</strong>开启后，任何持有 MCP 身份密钥的客户端都能直接以 root 执行命令，<strong>身份密钥等同于 root 权限</strong>，泄露即可被完全控制。自动生成的授权码不会出现在授权码列表，但会记入审计（来源标记为"自动下发"）。仅在可信局域网并确保密钥不泄露时开启；建议配合网络隔离与审计监控。关闭后立即恢复为每次调用必须提供临时授权码。
+          </div>
+        </div>
+        <div class="card" id="created" hidden>
+          <h2>授权码已生成 <span class="sub">明文只显示一次，请立即复制</span></h2>
+          <div class="row"><input id="token-value" readonly><button class="btn" id="copy">复制</button></div>
+        </div>
+        <div class="card">
+          <h2>生成临时授权码 <span class="sub">有效期与次数建议尽量收紧</span></h2>
+          <div class="formrow">
+            <label class="field">备注<input id="label" placeholder="例如：ZCode 笔记本" maxlength="60"></label>
+            <label class="field">有效期<select id="ttl"><option value="900">15 分钟</option><option value="3600" selected>1 小时</option><option value="86400">24 小时</option><option value="604800">7 天</option></select></label>
+            <label class="field">最多使用次数<input id="maxuses" type="number" min="1" value="" placeholder="留空 = 不限次数"></label>
+            <button class="btn" id="create">生成授权码</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>授权码列表 <span class="sub" id="tok-total"></span></h2>
+          <div class="filters">
+            <input id="tok-search" placeholder="搜索备注 / 授权码 ID">
+            <select id="tok-status"><option value="">全部状态</option><option value="active">有效</option><option value="revoked">已吊销</option><option value="expired">已过期</option></select>
+          </div>
+          <table><thead><tr><th>备注</th><th>创建时间</th><th>过期时间</th><th>使用</th><th>状态</th><th></th></tr></thead><tbody id="tok-body"></tbody></table>
+          <div class="pager" id="tok-pager"></div>
+        </div>
+      </div>
+
+      <!-- 审计 -->
+      <div class="view" id="view-audit">
+        <div class="card">
+          <h2>执行审计 <span class="sub">只记录 token ID / 命令 / 退出码，不含口令与授权码</span></h2>
+          <div class="filters">
+            <input id="aud-search" placeholder="搜索授权码 ID 或命令">
+            <select id="aud-result"><option value="">全部结果</option><option value="success">成功</option><option value="failed">失败</option></select>
+            <button class="btn ghost" id="export-audit">导出 CSV</button>
+          </div>
+          <table><thead><tr><th>时间</th><th>授权码 ID</th><th>来源</th><th>命令</th><th>退出码</th><th>耗时</th><th>结果</th></tr></thead><tbody id="aud-body"></tbody></table>
+          <div class="pager" id="aud-pager"></div>
+        </div>
+      </div>
+
+      <!-- 终端 -->
+      <div class="view" id="view-terminal">
+        <div class="termhint">交互式 root shell · 仅管理员会话可用 · 终端已嵌入页面，不遮挡其他内容</div>
+        <div class="termwin" id="termwin">
+          <div class="termbar">
+            <div class="title"><span class="dot">&gt;_</span> Web 终端 <span class="sub" id="term-status">未连接</span></div>
+          </div>
+          <div class="termbody" id="term-mount"></div>
+        </div>
+      </div>
+
+      <!-- 使用说明 -->
+      <div class="view" id="view-guide">
+        <div class="card guide">
+          <h2>MCP 身份密钥 <span class="sub">长期有效 · 只用于连接 MCP</span></h2>
+          <p>此密钥自动生成，放在 MCP 配置的 <code>Authorization</code> 头里。<strong>它不能执行命令</strong>；真正执行还需要临时授权码。</p>
+          <div class="row" style="margin:10px 0">
+            <input id="mcp-key-value" readonly>
+            <button class="btn ghost" id="mcp-key-regen">重新生成</button>
+          </div>
+          <p class="muted">创建时间：<span id="mcp-key-created">-</span>。点击「重新生成」后旧密钥立即失效，需要同步更新 AI 客户端配置。</p>
+        </div>
+
+        <div class="card guide">
+          <h2>MCP 客户端配置 <span class="sub">已填好上面的密钥，直接复制</span></h2>
+          <div class="codebox"><button class="copycode" id="copy-mcp-config">复制</button><pre><code id="mcp-config-code">{
+  "mcpServers": {
+    "fnos-root": {
+      "url": "http://.../mcp",
+      "headers": {
+        "Authorization": "Bearer ..."
+      }
+    }
+  }
+}</code></pre></div>
+          <p class="muted">Transport 选 <strong>Streamable HTTP</strong>。协议兼容 2025-06-18 / 2025-03-26 / 2024-11-05。</p>
+        </div>
+
+        <div class="card guide">
+          <h2>三步开始</h2>
+          <div class="steps">
+            <div class="step"><b>1</b><div><strong>复制下面的 MCP 配置</strong><p>身份密钥已自动生成并填好，直接复制给 AI 客户端。它是长期有效的<strong>连接凭证</strong>，本身不能执行命令。</p></div></div>
+            <div class="step"><b>2</b><div><strong>生成临时授权码</strong><p>到「授权码」页生成短期授权码。AI 每次调用工具时必须在参数里带上它，服务端校验通过（并消耗一次）才执行。AI 不需要知道 root 密码。</p></div></div>
+            <div class="step"><b>3</b><div><strong>自己用就开网页终端</strong><p>点左侧「终端」，登录后就是一个交互式 root shell，可直接敲命令。</p></div></div>
+          </div>
+        </div>
+
+        <div class="card guide">
+          <h2>真正执行命令：带临时授权码 <span class="sub">auth_code</span></h2>
+          <p>MCP 身份密钥只用来建立连接。AI 调用 <code>exec_command</code> 时，必须在参数里额外带上临时授权码 <code>auth_code</code>；缺失、过期、次数用尽或已吊销都会被拒绝，且不会执行任何命令。</p>
+          <div class="codebox"><button class="copycode">复制</button><pre><code>{
+  "name": "exec_command",
+  "arguments": {
+    "command": "uptime",
+    "auth_code": "面板生成的临时授权码",
+    "timeout": 30
+  }
+}</code></pre></div>
+          <p>返回示例：<code>{"content":[{"type":"text","text":"exit_code: 0\n--- stdout ---\n ..."}],"isError":false}</code></p>
+          <p class="muted"><code>/mcp</code> 只接受 POST；GET 返回 405，DELETE 返回 204。</p>
+        </div>
+
+        <div class="card guide">
+          <h2>网页终端（给自己用）</h2>
+          <p>点侧栏「终端」进入，登录后就是交互式 <code>/bin/bash -l</code>，支持颜色、vim、方向键和窗口自适应。标题栏按钮：<code>⟳</code> 重连、<code>↗</code> 弹出独立窗口、<code>─</code> 最小化、<code>□</code> 最大化、<code>✕</code> 关闭。</p>
+          <p class="warn-inline">⚠ 终端只对管理员会话开放。AI 的授权码无法打开终端（会返回 401），即使拿到令牌也开不了交互式 shell。</p>
+        </div>
+
+        <div class="card guide">
+          <h2>安全须知</h2>
+          <ul>
+            <li>授权码<strong>等同于 root shell</strong>，只发给可信 AI，别贴到聊天或公开仓库。</li>
+            <li>有效期尽量短（默认 1 小时），能填使用次数就填；用完到「授权码」页吊销。</li>
+            <li>应用以 root 运行，<strong>不要把服务端口映射到公网</strong>，仅在局域网使用。</li>
+            <li>审计页只记令牌 ID、命令、退出码，不记口令和授权码；用户口令只存加盐哈希。</li>
+          </ul>
+        </div>
+
+        <div class="card guide">
+          <h2>常见问题</h2>
+          <p><strong>连接报 401：</strong>MCP 身份密钥失效（被重新生成过）→ 回本页复制最新配置更新 AI 客户端。</p>
+          <p><strong>工具返回 auth_code 错误：</strong>临时授权码无效、过期、次数用尽或已吊销 → 到「授权码」页重新生成，让 AI 用新码调用。</p>
+          <p><strong>403：</strong>请求 Origin 与访问地址不一致 → 从面板给出的地址访问，别跨站调用。</p>
+          <p><strong>终端连不上：</strong>先登录管理员；终端需要 Cookie 会话，不是授权码。</p>
+          <p><strong>查日志：</strong>应用数据目录下的 <code>info.log</code> 和 <code>audit.jsonl</code>（一般为 <code>/vol1/@appdata/aibroker/</code>）。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="/xterm/xterm.js"></script>
+<script src="/xterm/addon-fit.js"></script>
+<script src="/term.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

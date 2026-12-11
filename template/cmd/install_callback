@@ -1,0 +1,18 @@
+#!/bin/bash
+### 安装文件应用后执行：确保二进制可执行、数据目录就绪。数据目录由 fnOS 创建。
+
+BIN="${TRIM_APPDEST}/bin/aibroker"
+LOG_FILE="${TRIM_PKGVAR}/info.log"
+
+log_msg() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - [install] $1" >> "${LOG_FILE}" 2>/dev/null || true
+}
+
+mkdir -p "${TRIM_PKGVAR}" 2>/dev/null || true
+if [ -f "${BIN}" ]; then
+    chmod +x "${BIN}" 2>/dev/null || true
+    log_msg "二进制已就绪：${BIN}"
+else
+    log_msg "警告：未找到二进制 ${BIN}"
+fi
+exit 0

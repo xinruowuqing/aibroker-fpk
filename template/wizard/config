@@ -1,0 +1,32 @@
+[
+  {
+    "stepTitle": "端口设置",
+    "items": [
+      {
+        "type": "tips",
+        "field": "wizard_default",
+        "label": "说明",
+        "rules": [],
+        "options": [],
+        "helpText": "管理面板、MCP、REST 与网页终端共用此端口。修改后需要重启应用。"
+      },
+      {
+        "type": "text",
+        "field": "port",
+        "label": "服务端口",
+        "rules": [
+          {
+            "required": true,
+            "message": "请输入端口"
+          },
+          {
+            "pattern": "^[0-9]+$",
+            "message": "端口只能是数字"
+          }
+        ],
+        "options": [],
+        "initValue": "3078"
+      }
+    ]
+  }
+]

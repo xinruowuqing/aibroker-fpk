@@ -1,0 +1,30 @@
+# 生成目录
+/build/
+/dist/
+/overlays/amd64/app/bin/aibroker
+/overlays/arm64/app/bin/aibroker
+
+# 构建工具
+/tools/fnpack.exe
+/tools/fnpack
+*.download
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Go
+*.test
+*.exe~
+
+# OS / 编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Go build artifacts
+*.exe
+*.test

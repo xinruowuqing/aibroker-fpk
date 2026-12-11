@@ -1,0 +1,135 @@
+#!/bin/bash
+### AI Root Broker 生命周期脚本
+### fnOS 以 start / stop / status 调用；退出码：0 成功，1 失败，status 未运行返回 3。
+
+LOG_FILE="${TRIM_PKGVAR}/info.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+CMD="${TRIM_APPDEST}/bin/aibroker"
+DATA_DIR="${TRIM_PKGVAR}"
+
+log_msg() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "${LOG_FILE}" 2>/dev/null || true
+}
+
+resolve_port() {
+    local p="${port:-}"
+    if [[ "${p}" =~ ^[0-9]+$ ]] && [ "${p}" -ge 1 ] && [ "${p}" -le 65535 ]; then
+        echo "${p}"
+    else
+        echo "3078"
+    fi
+}
+
+check_process() {
+    kill -0 "$1" 2>/dev/null || return 1
+    # 避免 PID 复用误判：优先核对 /proc/<pid>/exe
+    if [ -e "/proc/$1/exe" ]; then
+        local exe
+        exe=$(readlink "/proc/$1/exe" 2>/dev/null)
+        [ "${exe}" = "${CMD}" ] && return 0
+        return 1
+    fi
+    return 0
+}
+
+status() {
+    if [ -f "${PID_FILE}" ]; then
+        local pid
+        pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+        if [ -n "${pid}" ] && check_process "${pid}"; then
+            return 0
+        fi
+        rm -f "${PID_FILE}"
+    fi
+    return 1
+}
+
+start_process() {
+    if status; then
+        return 0
+    fi
+    mkdir -p "${DATA_DIR}"
+
+    # fnpack 解包 app.tgz 会抹掉可执行位，每次启动兜底补一次
+    if [ -f "${CMD}" ]; then
+        chmod +x "${CMD}" 2>/dev/null || true
+    fi
+    if [ ! -x "${CMD}" ]; then
+        local msg="找不到或不可执行服务端程序：${CMD}"
+        log_msg "${msg}"
+        [ -n "${TRIM_TEMP_LOGFILE}" ] && echo "${msg}" > "${TRIM_TEMP_LOGFILE}"
+        return 1
+    fi
+
+    log_msg "Starting AI Root Broker ${TRIM_APPVER:-} on port $(resolve_port) ..."
+
+    export AI_BROKER_HOST="0.0.0.0"
+    export AI_BROKER_BIND="0.0.0.0"
+    export AI_BROKER_PORT="$(resolve_port)"
+    export AI_BROKER_DATA="${DATA_DIR}"
+    export AI_BROKER_SHELL="/bin/bash -l"
+
+    "${CMD}" >> "${LOG_FILE}" 2>&1 &
+    local pid=$!
+    printf "%s" "${pid}" > "${PID_FILE}"
+
+    local count=0
+    while [ "${count}" -lt 10 ]; do
+        if ! check_process "${pid}"; then
+            local msg="AI Root Broker 启动失败，请查看日志：${LOG_FILE}"
+            log_msg "${msg}"
+            [ -n "${TRIM_TEMP_LOGFILE}" ] && echo "${msg}" > "${TRIM_TEMP_LOGFILE}"
+            rm -f "${PID_FILE}"
+            return 1
+        fi
+        sleep 1
+        count=$((count + 1))
+    done
+    return 0
+}
+
+stop_process() {
+    log_msg "Stopping process ..."
+    if [ -r "${PID_FILE}" ]; then
+        local pid
+        pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+        if [ -z "${pid}" ] || ! check_process "${pid}"; then
+            rm -f "${PID_FILE}"
+            return 0
+        fi
+        log_msg "send TERM signal to PID:${pid} ..."
+        kill -TERM "${pid}" >> "${LOG_FILE}" 2>&1
+        local count=0
+        while check_process "${pid}" && [ "${count}" -lt 30 ]; do
+            sleep 1
+            count=$((count + 1))
+        done
+        if check_process "${pid}"; then
+            log_msg "send KILL signal to PID:${pid} ..."
+            kill -KILL "${pid}" >> "${LOG_FILE}" 2>&1
+            sleep 1
+        fi
+        rm -f "${PID_FILE}"
+        log_msg "process stopped"
+    fi
+    return 0
+}
+
+case "$1" in
+start)
+    start_process
+    ;;
+stop)
+    stop_process
+    ;;
+status)
+    if status; then
+        exit 0
+    else
+        exit 3
+    fi
+    ;;
+*)
+    exit 1
+    ;;
+esac

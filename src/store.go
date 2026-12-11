@@ -1,0 +1,619 @@
+package main
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// TokenRecord stores only a hash of the issued token. The plaintext is shown once.
+type TokenRecord struct {
+	ID        string    `json:"id"`
+	Hash      string    `json:"hash"`
+	Label     string    `json:"label"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+	MaxUses   int       `json:"max_uses"`
+	Used      int       `json:"used"`
+	Revoked   bool      `json:"revoked"`
+}
+
+func (t *TokenRecord) Active() bool {
+	return !t.Revoked && time.Now().Before(t.ExpiresAt) && (t.MaxUses == 0 || t.Used < t.MaxUses)
+}
+
+type AdminRecord struct {
+	Salt      string    `json:"salt"`
+	Hash      string    `json:"hash"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type AuditEntry struct {
+	Time       time.Time `json:"time"`
+	TokenID    string    `json:"token_id"`
+	Command    string    `json:"command"`
+	ExitCode   int       `json:"exit_code"`
+	DurationMS int64     `json:"duration_ms"`
+	OK         bool      `json:"ok"`
+	Note       string    `json:"note,omitempty"`
+	Source     string    `json:"source,omitempty"` // manual | auto
+}
+
+type loginFailure struct {
+	Count int
+	Until time.Time
+}
+
+type MCPIdentity struct {
+	Key       string `json:"key"`
+	CreatedAt string `json:"created_at"`
+}
+
+type Settings struct {
+	AutoIssue bool `json:"auto_issue"`
+}
+
+type ephemeralToken struct {
+	ID      string
+	Expires time.Time
+}
+
+type Store struct {
+	mu        sync.Mutex
+	dataDir   string
+	admin     *AdminRecord
+	mcpKey    *MCPIdentity
+	settings  Settings
+	tokens    []*TokenRecord
+	audit     []AuditEntry
+	sessions  map[string]time.Time
+	failed    map[string]*loginFailure
+	ephemeral map[string]*ephemeralToken // hash -> one-time auto token
+}
+
+func NewStore(dataDir string) (*Store, error) {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, err
+	}
+	s := &Store{
+		dataDir:   dataDir,
+		sessions:  make(map[string]time.Time),
+		failed:    make(map[string]*loginFailure),
+		ephemeral: make(map[string]*ephemeralToken),
+	}
+	if b, err := os.ReadFile(s.path("settings.json")); err == nil {
+		_ = json.Unmarshal(b, &s.settings)
+	}
+	if b, err := os.ReadFile(s.path("admin.json")); err == nil {
+		var a AdminRecord
+		if json.Unmarshal(b, &a) == nil && a.Hash != "" {
+			s.admin = &a
+		}
+	}
+	if b, err := os.ReadFile(s.path("tokens.json")); err == nil {
+		_ = json.Unmarshal(b, &s.tokens)
+	}
+	if b, err := os.ReadFile(s.path("audit.jsonl")); err == nil {
+		lines := splitLines(string(b))
+		start := len(lines) - 1000
+		if start < 0 {
+			start = 0
+		}
+		for _, line := range lines[start:] {
+			var e AuditEntry
+			if json.Unmarshal([]byte(line), &e) == nil {
+				s.audit = append(s.audit, e)
+			}
+		}
+	}
+	if b, err := os.ReadFile(s.path("mcp_identity.json")); err == nil {
+		var k MCPIdentity
+		if json.Unmarshal(b, &k) == nil && k.Key != "" {
+			s.mcpKey = &k
+		}
+	}
+	if s.mcpKey == nil {
+		if err := s.regenerateMCPKeyLocked(); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+func (s *Store) regenerateMCPKeyLocked() error {
+	k := &MCPIdentity{
+		Key:       base64URL(randomBytes(32)),
+		CreatedAt: time.Now().Format(time.RFC3339),
+	}
+	b, err := json.Marshal(k)
+	if err != nil {
+		return err
+	}
+	if err := writePrivate(s.path("mcp_identity.json"), b); err != nil {
+		return err
+	}
+	s.mcpKey = k
+	return nil
+}
+
+func splitLines(s string) []string {
+	var out []string
+	start := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\n' {
+			if line := s[start:i]; line != "" {
+				out = append(out, line)
+			}
+			start = i + 1
+		}
+	}
+	if start < len(s) {
+		out = append(out, s[start:])
+	}
+	return out
+}
+
+func (s *Store) path(name string) string { return filepath.Join(s.dataDir, name) }
+
+func writePrivate(path string, data []byte) error {
+	tmp := path + ".tmp." + hex.EncodeToString(randomBytes(6))
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func randomBytes(n int) []byte {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic("crypto/rand unavailable: " + err.Error())
+	}
+	return b
+}
+
+func (s *Store) saveTokensLocked() error {
+	b, err := json.MarshalIndent(s.tokens, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writePrivate(s.path("tokens.json"), b)
+}
+
+func (s *Store) HasAdmin() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.admin != nil
+}
+
+func (s *Store) SetupAdmin(password string) error {
+	if len(password) < 8 {
+		return errors.New("管理员口令至少 8 个字符")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.admin != nil {
+		return errors.New("管理员已初始化")
+	}
+	salt := hex.EncodeToString(randomBytes(16))
+	s.admin = &AdminRecord{Salt: salt, Hash: hashPassword(password, salt), CreatedAt: time.Now()}
+	b, _ := json.Marshal(s.admin)
+	return writePrivate(s.path("admin.json"), b)
+}
+
+func (s *Store) VerifyAdmin(password string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.admin == nil {
+		return false
+	}
+	got := hashPassword(password, s.admin.Salt)
+	return subtle.ConstantTimeCompare([]byte(got), []byte(s.admin.Hash)) == 1
+}
+
+func (s *Store) CreateSession() string {
+	id := hex.EncodeToString(randomBytes(32))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sessions[id] = time.Now().Add(12 * time.Hour)
+	return id
+}
+
+func (s *Store) VerifySession(id string) bool {
+	if id == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	exp, ok := s.sessions[id]
+	if !ok {
+		return false
+	}
+	if time.Now().After(exp) {
+		delete(s.sessions, id)
+		return false
+	}
+	return true
+}
+
+func (s *Store) DeleteSession(id string) {
+	s.mu.Lock()
+	delete(s.sessions, id)
+	s.mu.Unlock()
+}
+
+func (s *Store) TooManyFailures(ip string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, ok := s.failed[ip]
+	if !ok || time.Now().After(f.Until) {
+		return false
+	}
+	return f.Count >= 8
+}
+
+func (s *Store) RecordFailure(ip string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.failed[ip]
+	if f == nil || time.Now().After(f.Until) {
+		f = &loginFailure{Until: time.Now().Add(15 * time.Minute)}
+		s.failed[ip] = f
+	}
+	f.Count++
+}
+
+func (s *Store) ClearFailures(ip string) {
+	s.mu.Lock()
+	delete(s.failed, ip)
+	s.mu.Unlock()
+}
+
+func (s *Store) CreateToken(label string, ttl, maxUses int) (*TokenRecord, string, error) {
+	plain := base64URL(randomBytes(32))
+	sum := sha256.Sum256([]byte(plain))
+	now := time.Now()
+	rec := &TokenRecord{
+		ID:        hex.EncodeToString(randomBytes(8)),
+		Hash:      hex.EncodeToString(sum[:]),
+		Label:     label,
+		CreatedAt: now,
+		ExpiresAt: now.Add(time.Duration(ttl) * time.Second),
+		MaxUses:   maxUses,
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tokens = append(s.tokens, rec)
+	if err := s.saveTokensLocked(); err != nil {
+		s.tokens = s.tokens[:len(s.tokens)-1]
+		return nil, "", err
+	}
+	return rec, plain, nil
+}
+
+// VerifyToken looks up a plaintext token by hash, checks expiry/uses/revocation,
+// and consumes one use atomically.
+func (s *Store) VerifyToken(plain string) (*TokenRecord, bool) {
+	sum := sha256.Sum256([]byte(plain))
+	want := hex.EncodeToString(sum[:])
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, rec := range s.tokens {
+		if subtle.ConstantTimeCompare([]byte(rec.Hash), []byte(want)) != 1 {
+			continue
+		}
+		if !rec.Active() {
+			return nil, false
+		}
+		rec.Used++
+		_ = s.saveTokensLocked()
+		copyRec := *rec
+		return &copyRec, true
+	}
+	// One-time tokens auto-issued by MCP exist only in memory and are never listed.
+	if e, ok := s.ephemeral[want]; ok {
+		delete(s.ephemeral, want)
+		if time.Now().After(e.Expires) {
+			return nil, false
+		}
+		return &TokenRecord{ID: e.ID, Label: "auto", MaxUses: 1, Used: 1}, true
+	}
+	return nil, false
+}
+
+// IssueEphemeralToken creates a one-time token that never touches the token list or disk.
+func (s *Store) IssueEphemeralToken() (string, string) {
+	plain := base64URL(randomBytes(32))
+	sum := sha256.Sum256([]byte(plain))
+	id := "auto-" + hex.EncodeToString(randomBytes(8))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for h, e := range s.ephemeral {
+		if time.Now().After(e.Expires) {
+			delete(s.ephemeral, h)
+		}
+	}
+	s.ephemeral[hex.EncodeToString(sum[:])] = &ephemeralToken{
+		ID: id, Expires: time.Now().Add(5 * time.Minute),
+	}
+	return plain, id
+}
+
+type TokenView struct {
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	CreatedAt string `json:"created_at"`
+	ExpiresAt string `json:"expires_at"`
+	MaxUses   int    `json:"max_uses"`
+	Used      int    `json:"used"`
+	Revoked   bool   `json:"revoked"`
+	Active    bool   `json:"active"`
+}
+
+func (s *Store) ListTokens() []TokenView {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]TokenView, 0, len(s.tokens))
+	for _, t := range s.tokens {
+		out = append(out, TokenView{
+			ID: t.ID, Label: t.Label,
+			CreatedAt: t.CreatedAt.Format(time.RFC3339),
+			ExpiresAt: t.ExpiresAt.Format(time.RFC3339),
+			MaxUses:   t.MaxUses, Used: t.Used, Revoked: t.Revoked, Active: t.Active(),
+		})
+	}
+	return out
+}
+
+func (s *Store) RevokeToken(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.tokens {
+		if t.ID == id {
+			t.Revoked = true
+			_ = s.saveTokensLocked()
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Store) AddAudit(e AuditEntry) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e.Time = time.Now()
+	s.audit = append(s.audit, e)
+	compact := false
+	if len(s.audit) > 1000 {
+		s.audit = s.audit[len(s.audit)-1000:]
+		compact = true
+	}
+	if compact {
+		var buf bytes.Buffer
+		for _, item := range s.audit {
+			b, err := json.Marshal(item)
+			if err != nil {
+				continue
+			}
+			buf.Write(b)
+			buf.WriteByte('\n')
+		}
+		_ = os.WriteFile(s.path("audit.jsonl"), buf.Bytes(), 0o600)
+		return
+	}
+	if b, err := json.Marshal(e); err == nil {
+		f, err := os.OpenFile(s.path("audit.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err == nil {
+			_, _ = f.Write(append(b, '\n'))
+			_ = f.Close()
+		}
+	}
+}
+
+func (s *Store) RecentAudit(n int) []AuditEntry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n > len(s.audit) {
+		n = len(s.audit)
+	}
+	out := make([]AuditEntry, 0, n)
+	for _, e := range s.audit[len(s.audit)-n:] {
+		out = append(out, e)
+	}
+	return out
+}
+
+// Page[T] is a generic paginated result for the admin tables.
+type Page[T any] struct {
+	Items    []T `json:"items"`
+	Total    int `json:"total"`
+	Page     int `json:"page"`
+	PageSize int `json:"page_size"`
+	Pages    int `json:"pages"`
+}
+
+func clampPage(page, pageSize int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 200 {
+		pageSize = 20
+	}
+	return page, pageSize
+}
+
+func slicePage[T any](items []T, page, pageSize int) Page[T] {
+	page, pageSize = clampPage(page, pageSize)
+	total := len(items)
+	pages := (total + pageSize - 1) / pageSize
+	if pages < 1 {
+		pages = 1
+	}
+	start := (page - 1) * pageSize
+	if start > total {
+		start = total
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	out := items[start:end]
+	if out == nil {
+		out = []T{}
+	}
+	return Page[T]{Items: out, Total: total, Page: page, PageSize: pageSize, Pages: pages}
+}
+
+// TokensPage filters and paginates tokens, newest first.
+func (s *Store) TokensPage(page, pageSize int, query, status string) Page[TokenView] {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	q := strings.ToLower(strings.TrimSpace(query))
+	all := make([]TokenView, 0, len(s.tokens))
+	for i := len(s.tokens) - 1; i >= 0; i-- {
+		t := s.tokens[i]
+		if q != "" && !strings.Contains(strings.ToLower(t.Label), q) && !strings.Contains(t.ID, q) {
+			continue
+		}
+		switch status {
+		case "active":
+			if !t.Active() {
+				continue
+			}
+		case "revoked":
+			if !t.Revoked {
+				continue
+			}
+		case "expired":
+			if t.Revoked || time.Now().Before(t.ExpiresAt) {
+				continue
+			}
+		}
+		all = append(all, TokenView{
+			ID: t.ID, Label: t.Label,
+			CreatedAt: t.CreatedAt.Format(time.RFC3339),
+			ExpiresAt: t.ExpiresAt.Format(time.RFC3339),
+			MaxUses:   t.MaxUses, Used: t.Used, Revoked: t.Revoked, Active: t.Active(),
+		})
+	}
+	return slicePage(all, page, pageSize)
+}
+
+// AuditPage filters and paginates audit entries, newest first.
+func (s *Store) AuditPage(page, pageSize int, query, result string) Page[AuditEntry] {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	q := strings.ToLower(strings.TrimSpace(query))
+	all := make([]AuditEntry, 0, len(s.audit))
+	for i := len(s.audit) - 1; i >= 0; i-- {
+		e := s.audit[i]
+		if q != "" && !strings.Contains(strings.ToLower(e.TokenID), q) && !strings.Contains(strings.ToLower(e.Command), q) {
+			continue
+		}
+		switch result {
+		case "success":
+			if !e.OK {
+				continue
+			}
+		case "failed":
+			if e.OK {
+				continue
+			}
+		}
+		all = append(all, e)
+	}
+	return slicePage(all, page, pageSize)
+}
+
+// Stats powers the overview cards.
+func (s *Store) Stats() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	today := time.Now().Format("2006-01-02")
+	active, todayTokens, ended := 0, 0, 0
+	for _, t := range s.tokens {
+		if t.Active() {
+			active++
+		} else {
+			ended++
+		}
+		if t.CreatedAt.Format("2006-01-02") == today {
+			todayTokens++
+		}
+	}
+	execs, success := 0, 0
+	for _, e := range s.audit {
+		if e.Time.Format("2006-01-02") == today {
+			execs++
+			if e.OK {
+				success++
+			}
+		}
+	}
+	return map[string]any{
+		"tokens_total":  len(s.tokens),
+		"tokens_active": active,
+		"tokens_ended":  ended,
+		"tokens_today":  todayTokens,
+		"exec_today":    execs,
+		"success_today": success,
+	}
+}
+
+// MCPIdentityKey returns a copy of the long-lived MCP connection key.
+func (s *Store) MCPIdentityKey() MCPIdentity {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return *s.mcpKey
+}
+
+// RegenerateMCPKey rotates the MCP connection key; the old key stops working immediately.
+func (s *Store) RegenerateMCPKey() (MCPIdentity, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.regenerateMCPKeyLocked(); err != nil {
+		return MCPIdentity{}, err
+	}
+	return *s.mcpKey, nil
+}
+
+// VerifyMCPKey checks the long-lived transport key in constant time.
+func (s *Store) VerifyMCPKey(plain string) bool {
+	if plain == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return subtle.ConstantTimeCompare([]byte(s.mcpKey.Key), []byte(plain)) == 1
+}
+
+// Settings returns a copy of the current settings.
+func (s *Store) Settings() Settings {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings
+}
+
+// SetAutoIssue toggles automatic one-time token issuance for MCP tool calls.
+func (s *Store) SetAutoIssue(enabled bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings.AutoIssue = enabled
+	b, err := json.Marshal(s.settings)
+	if err != nil {
+		return err
+	}
+	return writePrivate(s.path("settings.json"), b)
+}

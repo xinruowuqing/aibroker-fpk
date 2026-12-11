@@ -1,0 +1,32 @@
+[
+  {
+    "stepTitle": "端口与安全提示",
+    "items": [
+      {
+        "type": "tips",
+        "field": "wizard_default",
+        "label": "安全须知",
+        "rules": [],
+        "options": [],
+        "helpText": "本应用以 root 运行：AI 通过短期授权码调用 MCP/REST 执行命令；你自己在网页终端里登录管理员后操作。授权码等同 root shell，请只供局域网可信 AI 使用，切勿暴露到公网。首次打开面板需设置管理员口令。"
+      },
+      {
+        "type": "text",
+        "field": "port",
+        "label": "服务端口",
+        "rules": [
+          {
+            "required": true,
+            "message": "请输入端口"
+          },
+          {
+            "pattern": "^[0-9]+$",
+            "message": "端口只能是数字"
+          }
+        ],
+        "options": [],
+        "initValue": "3078"
+      }
+    ]
+  }
+]

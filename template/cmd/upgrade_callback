@@ -1,0 +1,18 @@
+#!/bin/bash
+### 升级文件应用后执行：保留数据目录，只确保新二进制可执行。
+
+BIN="${TRIM_APPDEST}/bin/aibroker"
+LOG_FILE="${TRIM_PKGVAR}/info.log"
+
+log_msg() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - [upgrade] $1" >> "${LOG_FILE}" 2>/dev/null || true
+}
+
+mkdir -p "${TRIM_PKGVAR}" 2>/dev/null || true
+if [ -f "${BIN}" ]; then
+    chmod +x "${BIN}" 2>/dev/null || true
+    log_msg "升级后二进制已就绪"
+else
+    log_msg "升级后未找到二进制（保留现状，不阻塞升级）"
+fi
+exit 0

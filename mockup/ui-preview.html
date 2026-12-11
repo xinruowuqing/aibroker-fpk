@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Root Broker · UI 预览</title>
+<style>
+:root{
+  --bg:#f4f6fb; --panel:#ffffff; --panel-2:#fafbfe; --border:#e2e8f2;
+  --text:#1c2738; --muted:#71809a; --accent:#4d7cff; --accent-soft:#eaf0ff;
+  --ok:#17845a; --warn:#b26a00; --danger:#d64545; --shadow:0 8px 28px rgba(28,45,82,.10);
+  --term-bg:#1b1f27; --term-text:#e7edf7; --term-bar:#e9edf5; --term-bar-text:#2a3648;
+}
+html[data-theme="dark"]{
+  --bg:#0f1420; --panel:#171e2e; --panel-2:#1c2436; --border:#2a3550;
+  --text:#e6edf7; --muted:#8fa0bb; --accent:#6d97ff; --accent-soft:#22305a;
+  --ok:#5ee08b; --warn:#ffd089; --danger:#ff8080; --shadow:0 8px 28px rgba(0,0,0,.35);
+  --term-bg:#11151d; --term-text:#e7edf7; --term-bar:#222c40; --term-bar-text:#e6edf7;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:14px}
+.app{display:flex;min-height:100vh}
+.sidebar{width:216px;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.brand{display:flex;align-items:center;gap:10px;padding:20px 18px;font-weight:700;font-size:16px;border-bottom:1px solid var(--border)}
+.brand .logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,#4d7cff,#23c2a0);display:grid;place-items:center;color:#fff;font-size:15px}
+.nav{padding:12px}
+.nav a{display:flex;align-items:center;gap:10px;padding:10px 12px;margin:3px 0;border-radius:9px;color:var(--muted);text-decoration:none;font-weight:500;cursor:pointer}
+.nav a.active{background:var(--accent-soft);color:var(--accent)}
+.nav a span.ic{width:18px;text-align:center}
+.side-foot{margin-top:auto;padding:16px;border-top:1px solid var(--border);color:var(--muted);font-size:12px;line-height:1.6}
+.main{flex:1;min-width:0}
+.topbar{height:64px;background:var(--panel);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 26px}
+.topbar h1{font-size:18px;margin:0}
+.crumb{color:var(--muted);font-size:12px;margin-top:2px}
+.tools{display:flex;gap:8px;align-items:center}
+.iconbtn{border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:9px;padding:8px 11px;cursor:pointer;font-size:14px}
+.content{padding:24px 26px}
+.view{display:none}
+.view.active{display:block}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:20px}
+.stat{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px 18px;box-shadow:var(--shadow)}
+.stat .label{color:var(--muted);font-size:12px}
+.stat .value{font-size:26px;font-weight:700;margin-top:6px}
+.stat .value small{font-size:12px;font-weight:500;color:var(--muted);margin-left:6px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px;margin-bottom:18px;box-shadow:var(--shadow)}
+.card h2{font-size:15px;margin:0 0 16px}
+.card h2 .sub{font-weight:400;color:var(--muted);font-size:12px;margin-left:8px}
+.formrow{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted);flex:1;min-width:160px}
+.field input,.field select{font:inherit;font-size:14px;padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--panel-2);color:var(--text)}
+.btn{border:0;border-radius:9px;padding:10px 18px;cursor:pointer;font-weight:600;background:var(--accent);color:#fff}
+.warnbar{background:#fff6e6;border:1px solid #ffdca8;color:#8a5a00;border-radius:12px;padding:11px 16px;font-size:12px;margin-bottom:18px}
+html[data-theme="dark"] .warnbar{background:#3a2c12;border-color:#6b4a1c;color:#ffd89b}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--border)}
+th{color:var(--muted);font-weight:500}
+.tag{display:inline-block;padding:3px 9px;border-radius:20px;font-size:11px;background:#e6f7ee;color:var(--ok)}
+html[data-theme="dark"] .tag{background:#17382a}
+.linkbtn{color:var(--danger);background:none;border:0;cursor:pointer;font-size:12px}
+.mono{font-family:Consolas,monospace;color:var(--accent);font-size:12px}
+.pager{display:flex;align-items:center;justify-content:space-between;margin-top:14px;font-size:12px;color:var(--muted)}
+.pager .pages{display:flex;gap:5px}
+.pager .pages button{min-width:30px;height:28px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);border-radius:7px;cursor:pointer;font-size:12px}
+.pager .pages button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.pager .pages button:disabled{opacity:.4;cursor:default}
+.filters{display:flex;gap:10px;margin-bottom:14px}
+.filters input,.filters select{font:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel-2);color:var(--text)}
+
+/* terminal as a normal page block, not floating over other content */
+.termwin{background:var(--term-bg);border:1px solid var(--border);border-radius:13px;box-shadow:0 10px 30px rgba(0,0,0,.14);display:flex;flex-direction:column;overflow:hidden;height:calc(100vh - 190px);min-height:520px}
+.termbar{height:42px;background:var(--term-bar);color:var(--term-bar-text);display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 14px;user-select:none;font-size:12px;font-weight:600;border-bottom:1px solid var(--border)}
+.termbar .title{display:flex;align-items:center;gap:8px}
+.termbar .title .dot{width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,#1dbf73,#0e9c5a);display:grid;place-items:center;color:#fff;font-size:12px}
+.wbtns{display:flex;gap:2px}
+.wbtns button{width:30px;height:28px;border:0;background:transparent;color:inherit;border-radius:7px;cursor:pointer;font-size:14px;line-height:1}
+.wbtns button:hover{background:rgba(127,127,127,.18)}
+.wbtns .close:hover{background:#e81123;color:#fff}
+.termbody{flex:1;padding:16px;color:var(--term-text);font-family:Consolas,"Courier New",monospace;font-size:13px;line-height:1.55;overflow:auto}
+.prompt{color:#7ee2a8}.path{color:#7fb0ff}.cursor{display:inline-block;width:8px;height:15px;background:var(--term-text);vertical-align:-2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.termhint{color:var(--muted);font-size:12px;margin:0 0 12px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="logo">&gt;_</span> AI Root Broker</div>
+    <nav class="nav">
+      <a class="active" data-view="overview"><span class="ic">▦</span> 概览</a>
+      <a data-view="tokens"><span class="ic">🔑</span> 授权码</a>
+      <a data-view="terminal"><span class="ic">▣</span> 终端</a>
+      <a data-view="audit"><span class="ic">📋</span> 审计</a>
+    </nav>
+    <div class="side-foot">v1.0.2 · root 模式<br>仅局域网使用<br>请勿暴露公网</div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div><h1 id="page-title">概览</h1><div class="crumb">AI Root Broker / 工作台</div></div>
+      <div class="tools">
+        <button class="iconbtn" id="theme-btn">◐ 亮色 / 暗色</button>
+        <button class="iconbtn">退出登录</button>
+      </div>
+    </div>
+
+    <div class="content">
+      <div class="view active" id="view-overview">
+        <div class="warnbar">⚠ 授权码等同于本机 root shell。只发给可信 AI，设置短 TTL / 使用次数，用完及时吊销。</div>
+        <div class="stats">
+          <div class="stat"><div class="label">有效授权码</div><div class="value">3 <small>共 5 个</small></div></div>
+          <div class="stat"><div class="label">今日执行命令</div><div class="value">128 <small>成功 126</small></div></div>
+          <div class="stat"><div class="label">服务状态</div><div class="value" style="font-size:20px;color:var(--ok)">● 运行中</div></div>
+        </div>
+        <div class="card">
+          <h2>授权码列表</h2>
+          <table>
+            <thead><tr><th>备注</th><th>过期时间</th><th>使用</th><th>状态</th><th></th></tr></thead>
+            <tbody>
+              <tr><td>ZCode 笔记本</td><td>2026-12-11 15:30</td><td>12 / 不限</td><td><span class="tag">有效</span></td><td><button class="linkbtn">吊销</button></td></tr>
+              <tr><td>临时测试</td><td>2026-12-11 14:45</td><td>3 / 10</td><td><span class="tag">有效</span></td><td><button class="linkbtn">吊销</button></td></tr>
+              <tr><td>Cursor</td><td>2026-12-10 18:00</td><td>50 / 不限</td><td style="color:var(--muted)">已过期</td><td></td></tr>
+            </tbody>
+          </table>
+          <div class="pager"><span>共 5 条 · 每页 3 条 · 第 1/2 页</span><div class="pages"><button disabled>‹</button><button class="on">1</button><button>2</button><button>›</button></div></div>
+        </div>
+        <div class="card">
+          <h2>最近执行 <span class="sub">不含授权码与口令</span></h2>
+          <table>
+            <thead><tr><th>时间</th><th>授权码 ID</th><th>命令</th><th>退出码</th></tr></thead>
+            <tbody>
+              <tr><td>14:08:46</td><td class="mono">bc4ca6ca85003caf</td><td class="mono">ps -ef | grep aibroker</td><td>0</td></tr>
+              <tr><td>14:08:39</td><td class="mono">bc4ca6ca85003caf</td><td class="mono">ls -la /var/apps/aibroker/</td><td>0</td></tr>
+            </tbody>
+          </table>
+          <div class="pager"><span>共 128 条 · 每页 20 条 · 第 1/7 页</span><div class="pages"><button disabled>‹</button><button class="on">1</button><button>2</button><button>3</button><button>…</button><button>7</button><button>›</button></div></div>
+        </div>
+      </div>
+
+      <div class="view" id="view-tokens">
+        <div class="warnbar">⚠ 授权码等同于 root shell。只发给可信 AI，用完立即吊销；页面只显示明文一次。</div>
+        <div class="stats">
+          <div class="stat"><div class="label">有效授权码</div><div class="value">3</div></div>
+          <div class="stat"><div class="label">今日生成</div><div class="value">5</div></div>
+          <div class="stat"><div class="label">已吊销 / 过期</div><div class="value">12</div></div>
+        </div>
+        <div class="card">
+          <h2>生成临时授权码 <span class="sub">有效期与次数建议尽量收紧</span></h2>
+          <div class="formrow">
+            <label class="field">备注<input placeholder="例如：ZCode 笔记本"></label>
+            <label class="field">有效期<select><option>15 分钟</option><option selected>1 小时</option><option>24 小时</option><option>7 天</option></select></label>
+            <label class="field">最多使用次数<input value="0" type="number"></label>
+            <button class="btn">生成授权码</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>授权码列表 <span class="sub">共 5 个</span></h2>
+          <div class="filters"><input placeholder="搜索备注 / 授权码 ID"><select><option>全部状态</option><option>有效</option><option>已吊销</option><option>已过期</option></select></div>
+          <table>
+            <thead><tr><th>备注</th><th>创建时间</th><th>过期时间</th><th>使用</th><th>状态</th><th></th></tr></thead>
+            <tbody>
+              <tr><td>ZCode 笔记本</td><td>2026-12-11 14:03</td><td>2026-12-11 15:03</td><td>12 / 不限</td><td><span class="tag">有效</span></td><td><button class="linkbtn">吊销</button></td></tr>
+              <tr><td>临时测试</td><td>2026-12-11 13:45</td><td>2026-12-11 14:45</td><td>3 / 10</td><td><span class="tag">有效</span></td><td><button class="linkbtn">吊销</button></td></tr>
+              <tr><td>Cursor</td><td>2026-12-10 17:00</td><td>2026-12-10 18:00</td><td>50 / 不限</td><td style="color:var(--muted)">已过期</td><td></td></tr>
+            </tbody>
+          </table>
+          <div class="pager"><span>共 5 条 · 每页 3 条 · 第 1/2 页</span><div class="pages"><button disabled>‹</button><button class="on">1</button><button>2</button><button>›</button></div></div>
+        </div>
+      </div>
+
+      <div class="view" id="view-audit">
+        <div class="card">
+          <h2>执行审计 <span class="sub">只记录 token ID / 命令 / 退出码，不含口令与授权码</span></h2>
+          <div class="filters"><input placeholder="搜索授权码 ID 或命令"><select><option>全部结果</option><option>成功</option><option>失败</option></select><button class="btn ghost">导出 CSV</button></div>
+          <table>
+            <thead><tr><th>时间</th><th>授权码 ID</th><th>命令</th><th>退出码</th><th>耗时</th><th>结果</th></tr></thead>
+            <tbody>
+              <tr><td>2026-12-11 14:08:46</td><td class="mono">bc4ca6ca85003caf</td><td class="mono">ps -ef | grep aibroker</td><td>0</td><td>6,619 ms</td><td><span class="tag">成功</span></td></tr>
+              <tr><td>2026-12-11 14:08:39</td><td class="mono">bc4ca6ca85003caf</td><td class="mono">ls -la /var/apps/aibroker/</td><td>0</td><td>15 ms</td><td><span class="tag">成功</span></td></tr>
+              <tr><td>2026-12-11 14:07:25</td><td class="mono">bc4ca6ca85003caf</td><td class="mono">id; hostname</td><td>0</td><td>8 ms</td><td><span class="tag">成功</span></td></tr>
+              <tr><td>2026-12-11 14:04:58</td><td class="mono">9d1d2f1a0a2aec0c</td><td class="mono">uptime</td><td>0</td><td>7 ms</td><td><span class="tag">成功</span></td></tr>
+              <tr><td>2026-12-11 14:04:57</td><td class="mono">9d1d2f1a0a2aec0c</td><td class="mono">cat /nonexistent/path</td><td>1</td><td>9 ms</td><td style="color:var(--danger)">失败</td></tr>
+            </tbody>
+          </table>
+          <div class="pager"><span>共 128 条 · 每页 20 条 · 第 1/7 页</span><div class="pages"><button disabled>‹</button><button class="on">1</button><button>2</button><button>3</button><button>…</button><button>7</button><button>›</button></div></div>
+        </div>
+      </div>
+
+      <div class="view" id="view-terminal">
+        <div class="termhint">交互式 root shell · 仅管理员会话可用 · 终端已嵌入页面，不遮挡其他内容</div>
+        <div class="termwin">
+          <div class="termbar">
+            <div class="title"><span class="dot">&gt;_</span> Web 终端 <span style="font-weight:400;color:var(--muted)">· root@FNBOX</span></div>
+            <div class="wbtns">
+              <button title="重连">⟳</button><button title="弹出独立窗口">↗</button><button title="最小化">─</button><button title="最大化">□</button><button class="close" title="关闭">✕</button>
+            </div>
+          </div>
+          <div class="termbody">
+            <div><span class="prompt">root@FNBOX</span><span class="path">:~#</span> ls -la /vol1/@appdata/aibroker</div>
+            <div>total 448</div>
+            <div>drwxrwx---+ 2 root root 4096 Dec 11 14:08 .</div>
+            <div>-rw------- 1 root root 168 Dec 11 14:03 admin.json</div>
+            <div>-rw------- 1 root root 614 Dec 11 14:08 tokens.json</div>
+            <div style="margin-top:6px"><span class="prompt">root@FNBOX</span><span class="path">:~#</span> <span class="cursor"></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+const titles={overview:"概览",tokens:"授权码",terminal:"终端",audit:"审计"};
+document.querySelectorAll(".nav a").forEach(a=>{
+  a.onclick=()=>{
+    const v=a.dataset.view;
+    document.querySelectorAll(".nav a").forEach(x=>x.classList.toggle("active",x===a));
+    document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+v));
+    document.getElementById("page-title").textContent=titles[v];
+  };
+});
+document.getElementById("theme-btn").onclick=()=>{
+  const d=document.documentElement;
+  d.dataset.theme=d.dataset.theme==="light"?"dark":"light";
+};
+</script>
+</body>
+</html>
