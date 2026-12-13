@@ -290,6 +290,7 @@ function switchView(name) {
   document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === name));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
   $("page-title").textContent = { overview: "概览", tokens: "授权码", terminal: "终端", audit: "审计", settings: "设置", guide: "使用说明" }[name];
+  if (name === "tokens") { loadTokens(); loadSettings(); }
   if (name === "settings") loadSettings();
   if (name === "audit") loadAudit();
   if (name === "guide") loadMCPKey();
