@@ -138,7 +138,7 @@ html[data-theme="dark"] .tag.bad{background:#3a1f1f}
 .auto-warn.quiet{opacity:.55}
 .switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 46px}
 .switch input{opacity:0;width:0;height:0}
-.slider{position:absolute;cursor:pointer;top:0;left:0;right:0;bottom:0;background:#aab4c4;transition:.2s;border-radius:26px}
+.slider{position:absolute;cursor:pointer;top:0;left:0;right:0;bottom:0;background:var(--border);transition:.2s;border-radius:26px}
 .slider:before{position:absolute;content:"";height:20px;width:20px;left:3px;top:3px;background:#fff;transition:.2s;border-radius:50%}
 .switch input:checked+.slider{background:var(--accent)}
 .switch input:checked+.slider:before{transform:translateX(20px)}
@@ -188,10 +188,12 @@ html[data-theme="dark"] .tag.auto{background:#2a2e5a;color:#aab0ff}
   .filters input{min-width:0;flex:1 1 100%}
   .filters select{flex:1 1 100%}
   .pwd-form{grid-template-columns:1fr;gap:10px}
-  .auto-head{flex-direction:column;gap:10px}
+  .auto-head{flex-direction:row;align-items:flex-start;gap:12px}
+  .auto-head .switch{flex:none;margin-top:2px}
+  .auto-head > div:first-child{flex:1;min-width:0}
   .codebox pre{font-size:11px}
   .wl-add{flex-direction:column}
   /* 页面纵向滚动条在移动端同样隐藏 */
-  body{scrollbar-width:none}
-  body::-webkit-scrollbar{display:none}
+  html,body{scrollbar-width:none}
+  html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}
 }

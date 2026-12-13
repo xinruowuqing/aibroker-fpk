@@ -62,8 +62,8 @@ python build.py --skip-go  # 只重新打包（复用已有二进制）
 产物：
 
 ```
-dist/aibroker-1.1.7-fnos-amd64.fpk
-dist/aibroker-1.1.7-fnos-arm64.fpk
+dist/aibroker-1.1.8-fnos-amd64.fpk
+dist/aibroker-1.1.8-fnos-arm64.fpk
 dist/SHA256SUMS.txt
 ```
 
