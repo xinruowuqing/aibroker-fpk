@@ -57,12 +57,12 @@
         </div>
         <div class="card">
           <h2>授权码列表</h2>
-          <table><thead><tr><th>备注</th><th>过期时间</th><th>使用</th><th>状态</th><th></th></tr></thead><tbody id="ov-tokens-body"></tbody></table>
+          <div class="tablewrap"><table><thead><tr><th>备注</th><th>过期时间</th><th>使用</th><th>状态</th><th></th></tr></thead><tbody id="ov-tokens-body"></tbody></table></div>
           <div class="pager" id="ov-tokens-pager"></div>
         </div>
         <div class="card">
           <h2>最近执行 <span class="sub">不含授权码与口令</span></h2>
-          <table><thead><tr><th>时间</th><th>授权码 ID</th><th>命令</th><th>退出码</th></tr></thead><tbody id="ov-audit-body"></tbody></table>
+          <div class="tablewrap"><table><thead><tr><th>时间</th><th>授权码 ID</th><th>命令</th><th>退出码</th></tr></thead><tbody id="ov-audit-body"></tbody></table></div>
           <div class="pager" id="ov-audit-pager"></div>
         </div>
       </div>
@@ -105,7 +105,7 @@
             <input id="tok-search" placeholder="搜索备注 / 授权码 ID">
             <select id="tok-status"><option value="">全部状态</option><option value="active">有效</option><option value="revoked">已吊销</option><option value="expired">已过期</option></select>
           </div>
-          <table><thead><tr><th>备注</th><th>创建时间</th><th>过期时间</th><th>使用</th><th>状态</th><th></th></tr></thead><tbody id="tok-body"></tbody></table>
+          <div class="tablewrap"><table><thead><tr><th>备注</th><th>创建时间</th><th>过期时间</th><th>使用</th><th>状态</th><th></th></tr></thead><tbody id="tok-body"></tbody></table></div>
           <div class="pager" id="tok-pager"></div>
         </div>
       </div>
@@ -119,7 +119,7 @@
             <select id="aud-result"><option value="">全部结果</option><option value="success">成功</option><option value="failed">失败</option></select>
             <button class="btn ghost" id="export-audit">导出 CSV</button>
           </div>
-          <table><thead><tr><th>时间</th><th>授权码 ID</th><th>来源</th><th>命令</th><th>退出码</th><th>耗时</th><th>结果</th></tr></thead><tbody id="aud-body"></tbody></table>
+          <div class="tablewrap"><table><thead><tr><th>时间</th><th>授权码 ID</th><th>来源</th><th>命令</th><th>退出码</th><th>耗时</th><th>结果</th></tr></thead><tbody id="aud-body"></tbody></table></div>
           <div class="pager" id="aud-pager"></div>
         </div>
       </div>
@@ -145,7 +145,7 @@
             <input id="wl-input" placeholder="例如：myapp.example.fnconnect.com:*">
             <button class="btn" id="wl-add">添加</button>
           </div>
-          <table class="wl-table"><thead><tr><th>域名:端口</th><th>状态</th><th>操作</th></tr></thead><tbody id="wl-body"></tbody></table>
+          <div class="tablewrap"><table class="wl-table"><thead><tr><th>域名:端口</th><th>状态</th><th>操作</th></tr></thead><tbody id="wl-body"></tbody></table></div>
           <p class="muted" id="wl-empty" style="font-size:12px;margin-top:10px">白名单为空时，远程访问将被拒绝，仅允许局域网直连。</p>
         </div>
         <div class="card">

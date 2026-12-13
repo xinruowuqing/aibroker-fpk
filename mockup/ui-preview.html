@@ -100,6 +100,44 @@ html[data-theme="dark"] .tag{background:#17382a}
 .pwd-form .field{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}
 .pwd-form input{font:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel-2);color:var(--text);width:100%}
 .pwd-err{margin-top:10px}
+
+/* ===== 手机端适配(≤720px) ===== */
+@media (max-width:720px){
+  .authcard{padding:24px 18px}
+  .authcard h1{font-size:20px}
+  /* 侧边栏 → 底部 tab 栏 */
+  .app{flex-direction:column}
+  .sidebar{position:fixed;bottom:0;left:0;right:0;top:auto;height:auto;width:100%;flex-direction:row;border-right:0;border-top:1px solid var(--border);z-index:50;background:var(--panel);padding-bottom:env(safe-area-inset-bottom)}
+  .brand,.side-foot{display:none}
+  .nav{display:flex;flex:1;padding:6px 4px;gap:0}
+  .nav a{flex:1;flex-direction:column;gap:3px;align-items:center;margin:0;padding:7px 2px;font-size:10.5px;border-radius:9px}
+  .nav a .ic{width:auto;font-size:17px}
+  .topbar{height:52px;padding:0 14px}
+  .content{padding:14px 14px 84px}
+  .topbar .crumb{display:none}
+  .tools .iconbtn{padding:7px 9px;font-size:13px}
+  /* 统计卡 */
+  .stats{gap:8px;margin-bottom:12px}
+  .stat{padding:12px}
+  .stat .value{font-size:20px}
+  /* 卡片与表格 */
+  .card{padding:14px;border-radius:12px}
+  .card h2{font-size:15px}
+  .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  table{min-width:560px;font-size:12.5px}
+  th,td{padding:8px 8px}
+  /* 表单纵排 */
+  .formrow{flex-direction:column;align-items:stretch;gap:10px}
+  .field{min-width:0}
+  .row{flex-direction:column;align-items:stretch}
+  .row input{min-width:0}
+  .filters{flex-wrap:wrap}
+  .filters input{min-width:0;flex:1 1 100%}
+  .pwd-form{grid-template-columns:1fr;gap:10px}
+  .auto-head{flex-direction:column;gap:10px}
+  .codebox pre{font-size:11px}
+  .wl-add{flex-direction:column}
+}
 </style>
 </head>
 <body>
@@ -135,25 +173,25 @@ html[data-theme="dark"] .tag{background:#17382a}
         </div>
         <div class="card">
           <h2>授权码列表</h2>
-          <table>
+          <div class="tablewrap"><table>
             <thead><tr><th>备注</th><th>过期时间</th><th>使用</th><th>状态</th><th></th></tr></thead>
             <tbody>
               <tr><td>ZCode 笔记本</td><td>2026-12-11 15:30</td><td>12 / 不限</td><td><span class="tag">有效</span></td><td><button class="linkbtn">吊销</button></td></tr>
               <tr><td>临时测试</td><td>2026-12-11 14:45</td><td>3 / 10</td><td><span class="tag">有效</span></td><td><button class="linkbtn">吊销</button></td></tr>
               <tr><td>Cursor</td><td>2026-12-10 18:00</td><td>50 / 不限</td><td style="color:var(--muted)">已过期</td><td></td></tr>
             </tbody>
-          </table>
+          </table></div>
           <div class="pager"><span>共 5 条 · 每页 3 条 · 第 1/2 页</span><div class="pages"><button disabled>‹</button><button class="on">1</button><button>2</button><button>›</button></div></div>
         </div>
         <div class="card">
           <h2>最近执行 <span class="sub">不含授权码与口令</span></h2>
-          <table>
+          <div class="tablewrap"><table>
             <thead><tr><th>时间</th><th>授权码 ID</th><th>命令</th><th>退出码</th></tr></thead>
             <tbody>
               <tr><td>14:08:46</td><td class="mono">bc4ca6ca85003caf</td><td class="mono">ps -ef | grep aibroker</td><td>0</td></tr>
               <tr><td>14:08:39</td><td class="mono">bc4ca6ca85003caf</td><td class="mono">ls -la /var/apps/aibroker/</td><td>0</td></tr>
             </tbody>
-          </table>
+          </table></div>
           <div class="pager"><span>共 128 条 · 每页 20 条 · 第 1/7 页</span><div class="pages"><button disabled>‹</button><button class="on">1</button><button>2</button><button>3</button><button>…</button><button>7</button><button>›</button></div></div>
         </div>
       </div>
@@ -177,14 +215,14 @@ html[data-theme="dark"] .tag{background:#17382a}
         <div class="card">
           <h2>授权码列表 <span class="sub">共 5 个</span></h2>
           <div class="filters"><input placeholder="搜索备注 / 授权码 ID"><select><option>全部状态</option><option>有效</option><option>已吊销</option><option>已过期</option></select></div>
-          <table>
+          <div class="tablewrap"><table>
             <thead><tr><th>备注</th><th>创建时间</th><th>过期时间</th><th>使用</th><th>状态</th><th></th></tr></thead>
             <tbody>
               <tr><td>ZCode 笔记本</td><td>2026-12-11 14:03</td><td>2026-12-11 15:03</td><td>12 / 不限</td><td><span class="tag">有效</span></td><td><button class="linkbtn">吊销</button></td></tr>
               <tr><td>临时测试</td><td>2026-12-11 13:45</td><td>2026-12-11 14:45</td><td>3 / 10</td><td><span class="tag">有效</span></td><td><button class="linkbtn">吊销</button></td></tr>
               <tr><td>Cursor</td><td>2026-12-10 17:00</td><td>2026-12-10 18:00</td><td>50 / 不限</td><td style="color:var(--muted)">已过期</td><td></td></tr>
             </tbody>
-          </table>
+          </table></div>
           <div class="pager"><span>共 5 条 · 每页 3 条 · 第 1/2 页</span><div class="pages"><button disabled>‹</button><button class="on">1</button><button>2</button><button>›</button></div></div>
         </div>
         <div class="card">
@@ -224,7 +262,7 @@ html[data-theme="dark"] .tag{background:#17382a}
                 <td><button class="linkbtn">启用</button> <button class="linkbtn danger">删除</button></td>
               </tr>
             </tbody>
-          </table>
+          </table></div>
           <p class="wl-empty-note">白名单为空时，远程访问将被拒绝，仅允许局域网直连。</p>
         </div>
         <div class="card">
@@ -243,7 +281,7 @@ html[data-theme="dark"] .tag{background:#17382a}
         <div class="card">
           <h2>执行审计 <span class="sub">只记录 token ID / 命令 / 退出码，不含口令与授权码</span></h2>
           <div class="filters"><input placeholder="搜索授权码 ID 或命令"><select><option>全部结果</option><option>成功</option><option>失败</option></select><button class="btn ghost">导出 CSV</button></div>
-          <table>
+          <div class="tablewrap"><table>
             <thead><tr><th>时间</th><th>授权码 ID</th><th>命令</th><th>退出码</th><th>耗时</th><th>结果</th></tr></thead>
             <tbody>
               <tr><td>2026-12-11 14:08:46</td><td class="mono">bc4ca6ca85003caf</td><td class="mono">ps -ef | grep aibroker</td><td>0</td><td>6,619 ms</td><td><span class="tag">成功</span></td></tr>
@@ -252,7 +290,7 @@ html[data-theme="dark"] .tag{background:#17382a}
               <tr><td>2026-12-11 14:04:58</td><td class="mono">9d1d2f1a0a2aec0c</td><td class="mono">uptime</td><td>0</td><td>7 ms</td><td><span class="tag">成功</span></td></tr>
               <tr><td>2026-12-11 14:04:57</td><td class="mono">9d1d2f1a0a2aec0c</td><td class="mono">cat /nonexistent/path</td><td>1</td><td>9 ms</td><td style="color:var(--danger)">失败</td></tr>
             </tbody>
-          </table>
+          </table></div>
           <div class="pager"><span>共 128 条 · 每页 20 条 · 第 1/7 页</span><div class="pages"><button disabled>‹</button><button class="on">1</button><button>2</button><button>3</button><button>…</button><button>7</button><button>›</button></div></div>
         </div>
       </div>

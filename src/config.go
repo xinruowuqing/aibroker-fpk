@@ -8,7 +8,7 @@ import (
 )
 
 // appVersion comes from fnOS's TRIM_APPVER so it always matches the installed package.
-var appVersion = envStr("TRIM_APPVER", "1.1.6")
+var appVersion = envStr("TRIM_APPVER", "1.1.7")
 
 // Config is assembled from the environment exported by cmd/main.
 type Config struct {

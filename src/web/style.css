@@ -153,3 +153,45 @@ html[data-theme="dark"] .tag.auto{background:#2a2e5a;color:#aab0ff}
 .pwd-form input{font:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel-2);color:var(--text);width:100%}
 .pwd-form input:focus{outline:none}
 .pwd-err{margin-top:10px}
+/* ===== 手机端适配(≤720px) ===== */
+@media (max-width:720px){
+  .authcard{padding:24px 18px}
+  .authcard h1{font-size:20px}
+  /* 侧边栏 → 底部 tab 栏 */
+  .app{flex-direction:column}
+  .sidebar{position:fixed;bottom:0;left:0;right:0;top:auto;height:auto;width:100%;flex-direction:row;border-right:0;border-top:1px solid var(--border);z-index:50;background:var(--panel);padding-bottom:env(safe-area-inset-bottom)}
+  .brand,.side-foot{display:none}
+  .nav{display:flex;flex:1;padding:6px 4px;gap:0}
+  .nav a{flex:1;flex-direction:column;gap:3px;align-items:center;margin:0;padding:7px 2px;font-size:10.5px;border-radius:9px}
+  .nav a .ic{width:auto;font-size:17px}
+  .topbar{height:52px;padding:0 14px}
+  .content{padding:14px 14px 84px}
+  .topbar .crumb{display:none}
+  .tools .iconbtn{padding:7px 9px;font-size:13px}
+  /* 统计卡 */
+  .stats{gap:8px;margin-bottom:12px}
+  .stat{padding:12px}
+  .stat .value{font-size:20px}
+  /* 卡片与表格：横向滚动但隐藏滚动条（触屏直接划） */
+  .card{padding:14px;border-radius:12px}
+  .card h2{font-size:15px}
+  .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .tablewrap::-webkit-scrollbar{display:none}
+  table{min-width:560px;font-size:12.5px}
+  th,td{padding:8px 8px}
+  /* 表单纵排 */
+  .formrow{flex-direction:column;align-items:stretch;gap:10px}
+  .field{min-width:0}
+  .row{flex-direction:column;align-items:stretch}
+  .row input{min-width:0}
+  .filters{flex-wrap:wrap}
+  .filters input{min-width:0;flex:1 1 100%}
+  .filters select{flex:1 1 100%}
+  .pwd-form{grid-template-columns:1fr;gap:10px}
+  .auto-head{flex-direction:column;gap:10px}
+  .codebox pre{font-size:11px}
+  .wl-add{flex-direction:column}
+  /* 页面纵向滚动条在移动端同样隐藏 */
+  body{scrollbar-width:none}
+  body::-webkit-scrollbar{display:none}
+}

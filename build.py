@@ -31,7 +31,7 @@ SKILL = _env_path("FPK_SKILL_DIR", r"C:\path\to\fn-fpk-builder-skill")
 FPK_SCRIPT = SKILL / "scripts" / "fpk.py"
 
 APPNAME = "aibroker"
-VERSION = "1.1.6"
+VERSION = "1.1.7"
 FNPACK_VERSION = "1.2.3"
 FNPACK_SHA256 = "d7af4bd716b009c58f5bcd931615f39db121e7d4b75dc759e575c4fb2879b6ee"
 FNPACK_URL = "https://static2.fnnas.com/fnpack/fnpack-1.2.3-windows-amd64"
