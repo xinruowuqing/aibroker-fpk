@@ -138,25 +138,8 @@ async function loadStats() {
   $("side-ver").textContent = "v" + st.version;
 }
 
-async function loadOverviewTokens() {
-  await loadOverviewTokensPage(1);
-}
-
-async function loadOverviewTokensPage(n) {
-  const p = await api(`/admin/tokens?page=${n}&page_size=5`);
-  $("ov-tokens-body").innerHTML = tokenRows(p.items);
-  bindRevoke($("ov-tokens-body"), loadOverviewTokens);
-  $("ov-tokens-pager").innerHTML = `<span>共 ${p.total} 条 · 每页 ${p.page_size} 条 · 第 ${p.page}/${p.pages} 页</span>` +
-    `<div class="pages">${pageHTML(p.page, p.pages)}</div>`;
-  bindPager($("ov-tokens-pager"), (m) => loadOverviewTokensPage(m));
-}
-
 async function loadOverviewAudit() {
-  const p = await api(`/admin/audit?page=1&page_size=5`);
-  $("ov-audit-body").innerHTML = auditRows(p.items);
-  $("ov-audit-pager").innerHTML = `<span>共 ${p.total} 条 · 每页 ${p.page_size} 条 · 第 ${p.page}/${p.pages} 页</span>` +
-    `<div class="pages">${pageHTML(p.page, p.pages)}</div>`;
-  bindPager($("ov-audit-pager"), (n) => loadOverviewAuditPage(n));
+  await loadOverviewAuditPage(1);
 }
 
 async function loadOverviewAuditPage(n) {
@@ -252,7 +235,7 @@ async function wlAction(payload) {
 }
 
 async function loadOverview() {
-  await Promise.all([loadStats(), loadOverviewTokens(), loadOverviewAudit()]);
+  await Promise.all([loadStats(), loadOverviewAudit()]);
 }
 
 async function boot() {
