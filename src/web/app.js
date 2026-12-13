@@ -136,6 +136,39 @@ async function loadStats() {
   $("tk-today").textContent = st.tokens_today;
   $("tk-ended").textContent = st.tokens_ended;
   $("side-ver").textContent = "v" + st.version;
+  renderBars(st.hourly_exec || []);
+}
+
+// 柱状图：hourly_exec = 24 个 [hour, total, fail]，最旧在前。
+// max=0 时全部按基线画，避免除零。
+function renderBars(hourly) {
+  const wrap = $("ov-bars");
+  if (!wrap || !hourly.length) return;
+  const max = Math.max(...hourly.map((b) => b[1]));
+  const now = new Date();
+  // 第一个桶是 23 小时前，对应日期可能已跨天
+  const start = new Date(now.getTime() - 23 * 3600 * 1000);
+  start.setMinutes(0, 0, 0);
+  const fmt = (b, i) => {
+    const t = new Date(start.getTime() + i * 3600 * 1000);
+    const f = b[2] ? `（失败 ${b[2]}）` : "";
+    return `${t.getMonth() + 1}日 ${b[0]}时 · ${b[1]} 次${f}`;
+  };
+  let peak = null;
+  const cols = hourly.map((b, i) => {
+    if (b[1] === 0) return `<div class="col empty" title="${esc(fmt(b, i))}"></div>`;
+    if (!peak || b[1] > peak[1]) peak = b;
+    const h = (v) => Math.max(2, Math.round((v / max) * 100)) + "%";
+    const okCount = b[1] - b[2];
+    // 蓝段=成功数，红段=失败数；全失败时不渲染蓝段
+    const failSeg = b[2] ? `<span class="seg fail" style="height:${h(b[2])}"></span>` : "";
+    const okSeg = okCount > 0
+      ? `<span class="seg ok${b[2] ? "" : " only"}" style="height:${h(b[2] ? okCount : b[1])}"></span>`
+      : "";
+    return `<div class="col" title="${esc(fmt(b, i))}">${failSeg}${okSeg}</div>`;
+  });
+  wrap.innerHTML = cols.join("");
+  $("ov-bars-peak").textContent = peak ? `峰值 ${peak[0]} 时 · ${peak[1]} 次` : "24 小时内暂无执行";
 }
 
 async function loadOverviewAudit() {

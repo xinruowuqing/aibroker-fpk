@@ -612,7 +612,32 @@ func (s *Store) Stats() map[string]any {
 		"tokens_today":  todayTokens,
 		"exec_today":    execs,
 		"success_today": success,
+		"hourly_exec":   s.hourlyExecLocked(),
 	}
+}
+
+// hourlyExecLocked buckets audit entries of the last 24 hours into
+// 24 {hour,total,fail} slots, oldest first. The hour value is the
+// wall-clock hour of each bucket's start. Callers must hold s.mu.
+func (s *Store) hourlyExecLocked() [][3]int {
+	now := time.Now()
+	start := now.Add(-23 * time.Hour).Truncate(time.Hour)
+	buckets := make([][3]int, 24) // hour_offset, total, fail
+	for i := range buckets {
+		buckets[i][0] = int(start.Add(time.Duration(i) * time.Hour).Hour())
+	}
+	for _, e := range s.audit {
+		d := e.Time.Sub(start)
+		if d < 0 || d >= 24*time.Hour {
+			continue
+		}
+		b := int(d / time.Hour)
+		buckets[b][1]++
+		if !e.OK {
+			buckets[b][2]++
+		}
+	}
+	return buckets
 }
 
 // MCPIdentityKey returns a copy of the long-lived MCP connection key.

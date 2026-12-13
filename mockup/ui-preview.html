@@ -96,6 +96,22 @@ html[data-theme="dark"] .tag{background:#17382a}
 .wl-empty-note{font-size:12px;color:var(--muted);margin-top:10px}
 .linkbtn.danger{color:#e5484d}
 .auto-warn{margin-top:12px}
+
+/* 24h 执行柱状图 */
+.bars-wrap{margin-top:4px}
+.bars{display:flex;align-items:flex-end;gap:5px;height:140px}
+.bars .col{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:0;min-width:0}
+.bars .seg{display:block}
+.bars .seg.fail{background:var(--danger);border-radius:4px 4px 0 0}
+.bars .seg.ok{background:var(--accent);border-radius:0}
+.bars .seg.ok.only{border-radius:4px 4px 0 0}
+.bars .col.empty::after{content:"";display:block;height:3px;border-radius:2px;background:var(--border)}
+.bars-x{display:flex;gap:5px;margin-top:6px;font-size:10.5px;color:var(--muted)}
+.bars-x span{flex:1;min-width:0;text-align:center;white-space:nowrap}
+.bars-legend{display:flex;align-items:center;gap:14px;margin-top:10px;font-size:12px;color:var(--muted)}
+.bars-legend .sq{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;margin-right:5px}
+.bars-legend .sq.ok{background:var(--accent)}
+.bars-legend .sq.fail{background:var(--danger)}
 .pwd-form{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:12px;align-items:end;margin-top:6px}
 .pwd-form .field{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}
 .pwd-form input{font:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel-2);color:var(--text);width:100%}
@@ -174,16 +190,37 @@ html[data-theme="dark"] .tag{background:#17382a}
           <div class="stat"><div class="label">服务状态</div><div class="value" style="font-size:20px;color:var(--ok)">● 运行中</div></div>
         </div>
         <div class="card">
-          <h2>授权码列表</h2>
-          <div class="tablewrap"><table>
-            <thead><tr><th>备注</th><th>过期时间</th><th>使用</th><th>状态</th><th></th></tr></thead>
-            <tbody>
-              <tr><td>ZCode 笔记本</td><td>2026-12-11 15:30</td><td>12 / 不限</td><td><span class="tag">有效</span></td><td><button class="linkbtn">吊销</button></td></tr>
-              <tr><td>临时测试</td><td>2026-12-11 14:45</td><td>3 / 10</td><td><span class="tag">有效</span></td><td><button class="linkbtn">吊销</button></td></tr>
-              <tr><td>Cursor</td><td>2026-12-10 18:00</td><td>50 / 不限</td><td style="color:var(--muted)">已过期</td><td></td></tr>
-            </tbody>
-          </table></div>
-          <div class="pager"><span>共 5 条 · 每页 3 条 · 第 1/2 页</span><div class="pages"><button disabled>‹</button><button class="on">1</button><button>2</button><button>›</button></div></div>
+          <h2>近 24 小时执行分布 <span class="sub">每根柱一小时 · 高度 = 执行次数 · 红色为失败</span></h2>
+          <div class="bars-wrap">
+            <div class="bars" id="ov-bars">
+              <div class="col empty" title="13日 00时 · 0 次"></div>
+              <div class="col empty" title="13日 01时 · 0 次"></div>
+              <div class="col empty" title="13日 02时 · 0 次"></div>
+              <div class="col" title="13日 03时 · 3 次（失败 1）"><span class="seg fail" style="height:12px"></span><span class="seg ok" style="height:24px"></span></div>
+              <div class="col empty" title="13日 04时 · 0 次"></div>
+              <div class="col empty" title="13日 05时 · 0 次"></div>
+              <div class="col empty" title="13日 06时 · 0 次"></div>
+              <div class="col" title="13日 07时 · 11 次"><span class="seg ok only" style="height:33%"></span></div>
+              <div class="col" title="13日 08时 · 23 次"><span class="seg ok only" style="height:58%"></span></div>
+              <div class="col" title="13日 09时 · 41 次"><span class="seg ok only" style="height:100%"></span></div>
+              <div class="col" title="13日 10时 · 24 次"><span class="seg ok only" style="height:60%"></span></div>
+              <div class="col" title="13日 11时 · 15 次"><span class="seg ok only" style="height:38%"></span></div>
+              <div class="col" title="13日 12时 · 6 次"><span class="seg ok only" style="height:16%"></span></div>
+              <div class="col" title="13日 13时 · 12 次"><span class="seg ok only" style="height:31%"></span></div>
+              <div class="col empty" title="13日 14时 · 0 次"></div>
+              <div class="col" title="13日 15时 · 4 次"><span class="seg ok only" style="height:11%"></span></div>
+              <div class="col" title="13日 16时 · 13 次（失败 3）"><span class="seg fail" style="height:9%"></span><span class="seg ok" style="height:24%"></span></div>
+              <div class="col" title="13日 17时 · 12 次"><span class="seg ok only" style="height:31%"></span></div>
+              <div class="col empty" title="13日 18时 · 0 次"></div>
+              <div class="col empty" title="13日 19时 · 0 次"></div>
+              <div class="col empty" title="13日 20时 · 0 次"></div>
+              <div class="col empty" title="13日 21时 · 0 次"></div>
+              <div class="col empty" title="13日 22时 · 0 次"></div>
+              <div class="col" title="13日 23时 · 2 次"><span class="seg ok only" style="height:6%"></span></div>
+            </div>
+            <div class="bars-x"><span>0时</span><span></span><span>2</span><span></span><span>4</span><span></span><span>6</span><span></span><span>8</span><span></span><span>10</span><span></span><span>12</span><span></span><span>14</span><span></span><span>16</span><span></span><span>18</span><span></span><span>20</span><span></span><span>22</span><span></span></div>
+            <div class="bars-legend"><span><span class="sq ok"></span>成功</span><span><span class="sq fail"></span>失败</span><span id="bars-peak" style="margin-left:auto">峰值 09 时 · 41 次</span></div>
+          </div>
         </div>
         <div class="card">
           <h2>最近执行 <span class="sub">不含授权码与口令</span></h2>
@@ -226,18 +263,6 @@ html[data-theme="dark"] .tag{background:#17382a}
             </tbody>
           </table></div>
           <div class="pager"><span>共 5 条 · 每页 3 条 · 第 1/2 页</span><div class="pages"><button disabled>‹</button><button class="on">1</button><button>2</button><button>›</button></div></div>
-        </div>
-        <div class="card">
-          <h2>设置</h2>
-          <div class="auto-head">
-            <div><strong>自动下发授权码</strong> <span class="sub">默认关闭</span>
-              <p class="muted">开启后 AI 调用工具无需提供 auth_code，服务端自动生成一次性授权码（不落盘、只入审计）。</p>
-            </div>
-            <label class="switch"><input type="checkbox"><span class="slider"></span></label>
-          </div>
-          <div class="auto-warn">
-            <strong>⚠ 风险提示：</strong>开启后，任何持有 MCP 身份密钥的客户端都能直接以 root 执行命令，<strong>身份密钥等同于 root 权限</strong>，泄露即可被完全控制。自动生成的授权码不会出现在授权码列表，但会记入审计（来源标记为"自动下发"）。
-          </div>
         </div>
       </div>
 

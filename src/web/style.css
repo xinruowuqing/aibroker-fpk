@@ -153,6 +153,22 @@ html[data-theme="dark"] .tag.auto{background:#2a2e5a;color:#aab0ff}
 .pwd-form input{font:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel-2);color:var(--text);width:100%}
 .pwd-form input:focus{outline:none}
 .pwd-err{margin-top:10px}
+/* 24h 执行柱状图 */
+.bars-wrap{margin-top:4px}
+.bars{display:flex;align-items:flex-end;gap:5px;height:140px}
+.bars .col{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:0;min-width:0}
+.bars .seg{display:block}
+.bars .seg.fail{background:var(--danger);border-radius:4px 4px 0 0}
+.bars .seg.ok{background:var(--accent);border-radius:0}
+.bars .seg.ok.only{border-radius:4px 4px 0 0}
+.bars .col.empty::after{content:"";display:block;height:3px;border-radius:2px;background:var(--border)}
+.bars-x{display:flex;gap:5px;margin-top:6px;font-size:10.5px;color:var(--muted)}
+.bars-x span{flex:1;min-width:0;text-align:center;white-space:nowrap}
+.bars-legend{display:flex;align-items:center;gap:14px;margin-top:10px;font-size:12px;color:var(--muted)}
+.bars-legend .sq{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;margin-right:5px}
+.bars-legend .sq.ok{background:var(--accent)}
+.bars-legend .sq.fail{background:var(--danger)}
+
 /* ===== 手机端适配(≤720px) ===== */
 @media (max-width:720px){
   .authcard{padding:24px 18px}

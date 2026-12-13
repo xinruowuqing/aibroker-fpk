@@ -56,6 +56,14 @@
           <div class="stat"><div class="label">服务状态</div><div class="value ok" id="st-status">● 运行中</div></div>
         </div>
         <div class="card">
+          <h2>近 24 小时执行分布 <span class="sub">每根柱一小时 · 高度 = 执行次数 · 红色为失败</span></h2>
+          <div class="bars-wrap">
+            <div class="bars" id="ov-bars"></div>
+            <div class="bars-x"><span>0时</span><span></span><span>2</span><span></span><span>4</span><span></span><span>6</span><span></span><span>8</span><span></span><span>10</span><span></span><span>12</span><span></span><span>14</span><span></span><span>16</span><span></span><span>18</span><span></span><span>20</span><span></span><span>22</span><span></span></div>
+            <div class="bars-legend"><span><span class="sq ok"></span>成功</span><span><span class="sq fail"></span>失败</span><span id="ov-bars-peak" style="margin-left:auto"></span></div>
+          </div>
+        </div>
+        <div class="card">
           <h2>最近执行 <span class="sub">不含授权码与口令</span></h2>
           <div class="tablewrap"><table><thead><tr><th>时间</th><th>授权码 ID</th><th>命令</th><th>退出码</th></tr></thead><tbody id="ov-audit-body"></tbody></table></div>
           <div class="pager" id="ov-audit-pager"></div>

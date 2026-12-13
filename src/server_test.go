@@ -654,3 +654,48 @@ func TestOriginHostMatches(t *testing.T) {
 		}
 	}
 }
+
+func TestHourlyExec(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	// 与实现一致：start = (now-23h) 向下取整点。用 start 的相对偏移放条目，不依赖当前分钟数。
+	start := now.Add(-23 * time.Hour).Truncate(time.Hour)
+	// AddAudit 会强制覆盖 Time 为当前时间，这里直接构造审计切片。
+	store.mu.Lock()
+	store.audit = append(store.audit,
+		// 第 0 个桶（窗口最旧端）：2 成功 1 失败
+		AuditEntry{Time: start.Add(10 * time.Minute), TokenID: "t1", Command: "a", OK: true},
+		AuditEntry{Time: start.Add(20 * time.Minute), TokenID: "t1", Command: "b", OK: true},
+		AuditEntry{Time: start.Add(35 * time.Minute), TokenID: "t1", Command: "c", OK: false},
+		// 第 21 个桶：1 成功
+		AuditEntry{Time: start.Add(21 * time.Hour), TokenID: "t2", Command: "d", OK: true},
+		// 窗口之前（start 前半小时）不计入
+		AuditEntry{Time: start.Add(-30 * time.Minute), TokenID: "t1", Command: "old", OK: true},
+	)
+	store.mu.Unlock()
+
+	buckets := store.Stats()["hourly_exec"].([][3]int)
+	if len(buckets) != 24 {
+		t.Fatalf("buckets = %d, want 24", len(buckets))
+	}
+	if buckets[0][1] != 3 || buckets[0][2] != 1 {
+		t.Fatalf("buckets[0] = %v, want total 3 fail 1", buckets[0])
+	}
+	if buckets[21][1] != 1 || buckets[21][2] != 0 {
+		t.Fatalf("buckets[21] = %v, want total 1 fail 0", buckets[21])
+	}
+	sum := 0
+	for _, b := range buckets {
+		sum += b[1]
+	}
+	if sum != 4 {
+		t.Fatalf("sum = %d, want 4 (窗口外的条目应被过滤)", sum)
+	}
+	// 桶的 hour 字段应与 start 对齐
+	if buckets[0][0] != int(start.Hour()) {
+		t.Fatalf("buckets[0][0] = %d, want %d", buckets[0][0], int(start.Hour()))
+	}
+}
