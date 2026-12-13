@@ -10,13 +10,30 @@ const state = {
   auditPage: 1, auditQuery: "", auditResult: "",
 };
 
+const STATUS_TEXT = {
+  400: "请求参数有误",
+  401: "口令错误或登录已过期",
+  403: "请求被拒绝（来源校验未通过）",
+  404: "接口不存在",
+  429: "尝试过于频繁，请稍后再试",
+  500: "服务器内部错误",
+  502: "网关转发失败",
+  503: "服务暂不可用",
+};
+
 async function api(url, options) {
   const res = await fetch(url, options);
   if (!res.ok) {
-    let msg = res.statusText;
-    try { msg = (await res.json()).message || msg; } catch (_) {
-      try { msg = await res.text(); } catch (_) {}
-    }
+    // 注意：body 只能读一次。先 text() 再 JSON.parse，
+    // 否则 json() 失败后 body 已被消费，text() 会抛错，只剩英文 statusText。
+    let msg = "";
+    try {
+      const text = (await res.text()).trim();
+      if (text) {
+        try { msg = JSON.parse(text).message || text; } catch (_) { msg = text; }
+      }
+    } catch (_) {}
+    if (!msg) msg = STATUS_TEXT[res.status] || res.statusText || "请求失败";
     throw new Error(msg);
   }
   return res.json();
@@ -194,6 +211,44 @@ async function loadSettings() {
   const st = await api("/admin/settings");
   $("auto-issue").checked = !!st.auto_issue;
   $("auto-warn").classList.toggle("quiet", !st.auto_issue);
+  renderTrustedOrigins(st.trusted_origins || []);
+}
+
+function renderTrustedOrigins(list) {
+  const tbody = $("wl-body");
+  $("wl-empty").hidden = list.length > 0;
+  tbody.innerHTML = list.length ? list.map((item) => {
+    const status = item.disabled
+      ? '<span class="tag off">已禁用</span>'
+      : '<span class="tag">已启用</span>';
+    const toggle = item.disabled
+      ? `<button class="linkbtn" data-wl-enable="${esc(item.host)}">启用</button>`
+      : `<button class="linkbtn" data-wl-disable="${esc(item.host)}">禁用</button>`;
+    return `<tr><td class="mono">${esc(item.host)}</td><td>${status}</td>` +
+      `<td>${toggle} <button class="linkbtn wl-del" data-wl-remove="${esc(item.host)}">删除</button></td></tr>`;
+  }).join("") : "";
+  tbody.querySelectorAll("[data-wl-enable]").forEach((b) => {
+    b.onclick = () => wlAction({ trusted_origin_enable: b.dataset.wlEnable });
+  });
+  tbody.querySelectorAll("[data-wl-disable]").forEach((b) => {
+    b.onclick = () => wlAction({ trusted_origin_disable: b.dataset.wlDisable });
+  });
+  tbody.querySelectorAll("[data-wl-remove]").forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm("删除白名单条目 " + b.dataset.wlRemove + "？")) return;
+      wlAction({ trusted_origin_remove: b.dataset.wlRemove });
+    };
+  });
+}
+
+async function wlAction(payload) {
+  try {
+    const st = await api("/admin/settings", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    renderTrustedOrigins(st.trusted_origins || []);
+  } catch (e) { alert("操作失败：" + e.message); }
 }
 
 async function loadOverview() {
@@ -207,7 +262,8 @@ async function boot() {
       $("auth").classList.remove("hidden");
       $("auth-btn").textContent = st.configured ? "登录" : "设置管理员口令";
       $("password").placeholder = st.configured ? "管理员口令" : "设置管理员口令（至少 8 位）";
-      $("auth-btn").onclick = async () => {
+      $("auth-form").onsubmit = async (ev) => {
+        ev.preventDefault();
         $("auth-err").textContent = "";
         try {
           await api(st.configured ? "/admin/login" : "/admin/setup", {
@@ -233,8 +289,8 @@ async function showWorkspace() {
 function switchView(name) {
   document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === name));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
-  $("page-title").textContent = { overview: "概览", tokens: "授权码", terminal: "终端", audit: "审计", guide: "使用说明" }[name];
-  if (name === "tokens") { loadTokens(); loadSettings(); }
+  $("page-title").textContent = { overview: "概览", tokens: "授权码", terminal: "终端", audit: "审计", settings: "设置", guide: "使用说明" }[name];
+  if (name === "settings") loadSettings();
   if (name === "audit") loadAudit();
   if (name === "guide") loadMCPKey();
   if (name === "terminal") ensureTerminal();
@@ -305,6 +361,37 @@ function wireUI() {
       e.target.checked = !enabled;
       alert("设置失败：" + err.message);
     }
+  };
+
+  $("wl-add").onclick = async () => {
+    const host = $("wl-input").value.trim();
+    if (!host) return;
+    try {
+      const st = await api("/admin/settings", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ trusted_origin_add: host }),
+      });
+      $("wl-input").value = "";
+      renderTrustedOrigins(st.trusted_origins || []);
+    } catch (err) { alert("添加失败：" + err.message); }
+  };
+  $("wl-input").onkeydown = (e) => { if (e.key === "Enter") $("wl-add").click(); };
+
+  $("pwd-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const errEl = $("pwd-err");
+    errEl.hidden = true;
+    const oldPwd = $("pwd-old").value, newPwd = $("pwd-new").value, confirmPwd = $("pwd-confirm").value;
+    if (newPwd.length < 8) { errEl.textContent = "新口令至少 8 个字符"; errEl.hidden = false; return; }
+    if (newPwd !== confirmPwd) { errEl.textContent = "两次输入的新口令不一致"; errEl.hidden = false; return; }
+    try {
+      await api("/admin/password", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ old_password: oldPwd, new_password: newPwd }),
+      });
+      alert("口令已修改，所有登录会话已失效，请用新口令重新登录。");
+      location.reload();
+    } catch (e) { errEl.textContent = e.message; errEl.hidden = false; }
   };
 
   $("tok-search").oninput = (e) => { state.tokenQuery = e.target.value; state.tokenPage = 1; loadTokens(); };

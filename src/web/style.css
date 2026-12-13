@@ -144,3 +144,12 @@ html[data-theme="dark"] .tag.bad{background:#3a1f1f}
 .switch input:checked+.slider:before{transform:translateX(20px)}
 .tag.auto{background:#eef0ff;color:#5a63c8}
 html[data-theme="dark"] .tag.auto{background:#2a2e5a;color:#aab0ff}
+/* 远程访问白名单 */
+.wl-table td .linkbtn{color:var(--accent)}
+.wl-table td .linkbtn.wl-del{color:var(--danger)}
+/* 修改管理员口令 */
+.pwd-form{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:12px;align-items:end;margin-top:6px}
+.pwd-form .field{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}
+.pwd-form input{font:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel-2);color:var(--text);width:100%}
+.pwd-form input:focus{outline:none}
+.pwd-err{margin-top:10px}

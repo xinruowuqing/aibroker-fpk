@@ -11,13 +11,15 @@
 <div id="auth" class="auth hidden">
   <button id="auth-theme" class="auththeme" title="切换主题">◐ 亮色 / 暗色</button>
   <div class="authcard">
+    <form id="auth-form">
     <div class="authlogo">&gt;_</div>
     <h1>AI 授权终端</h1>
     <p class="authsub">临时授权码 · 本机 root 命令代理</p>
     <div class="authfield"><span>🔒</span><input id="password" type="password" placeholder="管理员口令" autocomplete="current-password"></div>
-    <button id="auth-btn" class="btn primary">登录 / 初始化</button>
+    <button id="auth-btn" class="btn primary" type="submit">登录 / 初始化</button>
     <p id="auth-err" class="err"></p>
     <div class="authfoot">仅管理员可用 · 给 AI 的临时授权码请在面板内生成</div>
+    </form>
   </div>
 </div>
 
@@ -29,6 +31,7 @@
       <a data-view="tokens"><span class="ic">🔑</span> 授权码</a>
       <a data-view="terminal"><span class="ic">▣</span> 终端</a>
       <a data-view="audit"><span class="ic">📋</span> 审计</a>
+      <a data-view="settings"><span class="ic">⚙</span> 设置</a>
       <a data-view="guide"><span class="ic">❔</span> 使用说明</a>
     </nav>
     <div class="side-foot"><span id="side-ver"></span> · root 模式<br>仅局域网使用 · 请勿暴露公网</div>
@@ -129,6 +132,42 @@
             <div class="title"><span class="dot">&gt;_</span> Web 终端 <span class="sub" id="term-status">未连接</span></div>
           </div>
           <div class="termbody" id="term-mount"></div>
+        </div>
+      </div>
+
+      <!-- 设置 -->
+      <div class="view" id="view-settings">
+        <div class="warnbar">⚠ 白名单条目等同于开放公网入口。只添加你拥有的域名，不再使用时及时禁用或删除。</div>
+        <div class="card">
+          <h2>远程访问白名单 <span class="sub">fnConnect 等网关改写 Host 时的放行规则</span></h2>
+          <p class="muted" style="margin:6px 0 12px">通过 fnConnect 远程访问时，把应用页面地址栏的「域名:端口」加入白名单，添加后立即生效。fnConnect 的端口可能每次重连都会变，建议端口写 <code>*</code>（如 <code>myapp.example.fnconnect.com:*</code>）匹配任意端口。<strong>禁用</strong>的条目不生效但保留配置，<strong>启用</strong>后恢复放行。列表为空表示只允许局域网访问。</p>
+          <div class="row">
+            <input id="wl-input" placeholder="例如：myapp.example.fnconnect.com:*">
+            <button class="btn" id="wl-add">添加</button>
+          </div>
+          <table class="wl-table"><thead><tr><th>域名:端口</th><th>状态</th><th>操作</th></tr></thead><tbody id="wl-body"></tbody></table>
+          <p class="muted" id="wl-empty" style="font-size:12px;margin-top:10px">白名单为空时，远程访问将被拒绝，仅允许局域网直连。</p>
+        </div>
+        <div class="card">
+          <h2>修改管理员口令 <span class="sub">修改后所有登录会话失效，需要重新登录</span></h2>
+          <form id="pwd-form" class="pwd-form">
+            <label class="field">当前口令<input id="pwd-old" type="password" autocomplete="current-password"></label>
+            <label class="field">新口令<input id="pwd-new" type="password" autocomplete="new-password" placeholder="至少 8 个字符"></label>
+            <label class="field">确认新口令<input id="pwd-confirm" type="password" autocomplete="new-password"></label>
+            <button class="btn" type="submit">修改口令</button>
+          </form>
+          <p id="pwd-err" class="err" hidden></p>
+        </div>
+        <div class="card auto-card">
+          <div class="auto-head">
+            <div><h2>自动下发授权码 <span class="sub">默认关闭</span></h2>
+              <p class="muted">开启后，已安装 MCP 的用户调用工具时无需再提供 auth_code，服务端会自动为每次调用生成一次性授权码。</p>
+            </div>
+            <label class="switch"><input id="auto-issue" type="checkbox"><span class="slider"></span></label>
+          </div>
+          <div class="auto-warn" id="auto-warn">
+            <strong>⚠ 风险提示：</strong>开启后，任何持有 MCP 身份密钥的客户端都能直接以 root 执行命令，<strong>身份密钥等同于 root 权限</strong>，泄露即可被完全控制。自动生成的授权码不会出现在授权码列表，但会记入审计（来源标记为"自动下发"）。仅在可信局域网并确保密钥不泄露时开启；建议配合网络隔离与审计监控。关闭后立即恢复为每次调用必须提供临时授权码。
+          </div>
         </div>
       </div>
 

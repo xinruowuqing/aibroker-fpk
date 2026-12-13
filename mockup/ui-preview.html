@@ -79,6 +79,27 @@ html[data-theme="dark"] .tag{background:#17382a}
 .prompt{color:#7ee2a8}.path{color:#7fb0ff}.cursor{display:inline-block;width:8px;height:15px;background:var(--term-text);vertical-align:-2px;animation:blink 1s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
 .termhint{color:var(--muted);font-size:12px;margin:0 0 12px}
+
+/* settings: auto-issue head + trusted-origin whitelist */
+.auto-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.auto-head .switch{margin-top:4px}
+.switch{position:relative;width:42px;height:24px;flex:none;display:inline-block}
+.switch input{opacity:0;width:0;height:0}
+.switch .slider{position:absolute;inset:0;background:var(--border);border-radius:24px;transition:.2s;cursor:pointer}
+.switch .slider:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
+.switch input:checked + .slider{background:var(--accent)}
+.switch input:checked + .slider:before{transform:translateX(18px)}
+.wl-add{display:flex;gap:10px;margin-bottom:14px}
+.wl-add input{flex:1;font:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel-2);color:var(--text)}
+.wl-table{margin-top:4px}
+.wl-table td .linkbtn{color:var(--accent)}
+.wl-empty-note{font-size:12px;color:var(--muted);margin-top:10px}
+.linkbtn.danger{color:#e5484d}
+.auto-warn{margin-top:12px}
+.pwd-form{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:12px;align-items:end;margin-top:6px}
+.pwd-form .field{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}
+.pwd-form input{font:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel-2);color:var(--text);width:100%}
+.pwd-err{margin-top:10px}
 </style>
 </head>
 <body>
@@ -90,6 +111,7 @@ html[data-theme="dark"] .tag{background:#17382a}
       <a data-view="tokens"><span class="ic">🔑</span> 授权码</a>
       <a data-view="terminal"><span class="ic">▣</span> 终端</a>
       <a data-view="audit"><span class="ic">📋</span> 审计</a>
+      <a data-view="settings"><span class="ic">⚙</span> 设置</a>
     </nav>
     <div class="side-foot">v1.0.2 · root 模式<br>仅局域网使用<br>请勿暴露公网</div>
   </aside>
@@ -165,6 +187,56 @@ html[data-theme="dark"] .tag{background:#17382a}
           </table>
           <div class="pager"><span>共 5 条 · 每页 3 条 · 第 1/2 页</span><div class="pages"><button disabled>‹</button><button class="on">1</button><button>2</button><button>›</button></div></div>
         </div>
+        <div class="card">
+          <h2>设置</h2>
+          <div class="auto-head">
+            <div><strong>自动下发授权码</strong> <span class="sub">默认关闭</span>
+              <p class="muted">开启后 AI 调用工具无需提供 auth_code，服务端自动生成一次性授权码（不落盘、只入审计）。</p>
+            </div>
+            <label class="switch"><input type="checkbox"><span class="slider"></span></label>
+          </div>
+          <div class="auto-warn">
+            <strong>⚠ 风险提示：</strong>开启后，任何持有 MCP 身份密钥的客户端都能直接以 root 执行命令，<strong>身份密钥等同于 root 权限</strong>，泄露即可被完全控制。自动生成的授权码不会出现在授权码列表，但会记入审计（来源标记为"自动下发"）。
+          </div>
+        </div>
+      </div>
+
+      <div class="view" id="view-settings">
+        <div class="warnbar">⚠ 白名单条目等同于开放公网入口。只添加你拥有的域名，用完或不再使用时及时禁用或删除。</div>
+        <div class="card">
+          <h2>远程访问白名单 <span class="sub">fnConnect 等网关改写 Host 时的放行规则</span></h2>
+          <p class="muted" style="margin:6px 0 12px">通过 fnConnect 远程访问时，把应用页面地址栏的「域名:端口」加入白名单，添加后立即生效。<strong>禁用</strong>的条目不生效但保留配置，<strong>启用</strong>后恢复放行。列表为空表示只允许局域网访问。</p>
+          <div class="wl-add">
+            <input id="wl-input" placeholder="例如：myapp.example.fnconnect.com:35803">
+            <button class="btn" id="wl-add-btn">添加</button>
+          </div>
+          <table class="wl-table">
+            <thead><tr><th>域名:端口</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr>
+                <td class="mono">myapp.example.fnconnect.com:35803</td>
+                <td><span class="tag">已启用</span></td>
+                <td><button class="linkbtn">禁用</button> <button class="linkbtn danger">删除</button></td>
+              </tr>
+              <tr>
+                <td class="mono">home.example.fnconnect.com:35217</td>
+                <td><span class="tag off">已禁用</span></td>
+                <td><button class="linkbtn">启用</button> <button class="linkbtn danger">删除</button></td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="wl-empty-note">白名单为空时，远程访问将被拒绝，仅允许局域网直连。</p>
+        </div>
+        <div class="card">
+          <h2>修改管理员口令 <span class="sub">修改后所有登录会话失效，需要重新登录</span></h2>
+          <div class="pwd-form">
+            <label class="field">当前口令<input type="password" autocomplete="current-password"></label>
+            <label class="field">新口令<input type="password" autocomplete="new-password" placeholder="至少 8 个字符"></label>
+            <label class="field">确认新口令<input type="password" autocomplete="new-password"></label>
+            <button class="btn">修改口令</button>
+          </div>
+          <p class="pwd-err err" hidden></p>
+        </div>
       </div>
 
       <div class="view" id="view-audit">
@@ -208,7 +280,7 @@ html[data-theme="dark"] .tag{background:#17382a}
   </div>
 </div>
 <script>
-const titles={overview:"概览",tokens:"授权码",terminal:"终端",audit:"审计"};
+const titles={overview:"概览",tokens:"授权码",terminal:"终端",audit:"审计",settings:"设置"};
 document.querySelectorAll(".nav a").forEach(a=>{
   a.onclick=()=>{
     const v=a.dataset.view;
