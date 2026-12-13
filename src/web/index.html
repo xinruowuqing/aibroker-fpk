@@ -75,17 +75,6 @@
           <div class="stat"><div class="label">今日生成</div><div class="value" id="tk-today">-</div></div>
           <div class="stat"><div class="label">已吊销 / 过期</div><div class="value" id="tk-ended">-</div></div>
         </div>
-        <div class="card auto-card">
-          <div class="auto-head">
-            <div><h2>自动下发授权码 <span class="sub">默认关闭</span></h2>
-              <p class="muted">开启后，已安装 MCP 的用户调用工具时无需再提供 auth_code，服务端会自动为每次调用生成一次性授权码。</p>
-            </div>
-            <label class="switch"><input id="auto-issue" type="checkbox"><span class="slider"></span></label>
-          </div>
-          <div class="auto-warn" id="auto-warn">
-            <strong>⚠ 风险提示：</strong>开启后，任何持有 MCP 身份密钥的客户端都能直接以 root 执行命令，<strong>身份密钥等同于 root 权限</strong>，泄露即可被完全控制。自动生成的授权码不会出现在授权码列表，但会记入审计（来源标记为"自动下发"）。仅在可信局域网并确保密钥不泄露时开启；建议配合网络隔离与审计监控。关闭后立即恢复为每次调用必须提供临时授权码。
-          </div>
-        </div>
         <div class="card" id="created" hidden>
           <h2>授权码已生成 <span class="sub">明文只显示一次，请立即复制</span></h2>
           <div class="row"><input id="token-value" readonly><button class="btn" id="copy">复制</button></div>
