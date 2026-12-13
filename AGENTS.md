@@ -75,6 +75,8 @@ node --check src/web/app.js && node --check src/web/term.js
 - 管理接口（均需管理员会话）：`/admin/status`、`/admin/stats`、`/admin/tokens`、`/admin/audit`、`/admin/mcp-key`、`/admin/mcp-key/regenerate`、`/admin/settings`。
 - 飞牛应用数据目录：`/vol1/@appdata/aibroker/`，日志 `info.log` / `audit.jsonl`。
 - 用 MCP 做真机验证时注意：身份密钥在 ZCode 用户配置 `~/.zcode/cli/config.json` 的 `mcp.servers.fnos-root`；换设备要同步改 URL 和密钥。
+- **fnConnect 网关行为（实测 1.2.x）**：第三方应用以 `<子域>.<FN_ID>.5ddd.com:<动态端口>` 暴露，走公网中继（Cloudflare）；局域网内访问同一域名时流量经 NAT 回环仍过网关。网关转发到应用时**改写 Host 为内网地址、不携带任何 X-Forwarded-头**，应用无法从请求头区分内外网；映射端口**每次重连都会变**。因此 Origin 校验不能只比对 Host，应用内已实现：管理员白名单（设置页，条目 `域名:*` 通配端口）+ 代理链放行层，放行/拒绝均记 info.log。排查登录问题先看 info.log 的 Origin/Host/IP 三元组。
+- 仓库内不要出现真实设备域名（5ddd.com 子域）、内网 IP、令牌；示例统一用 `*.example.fnconnect.com` / RFC5737 地址。
 
 ## 发布
 
