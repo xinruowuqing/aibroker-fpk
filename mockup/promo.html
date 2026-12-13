@@ -29,6 +29,8 @@ h1{font-size:44px;letter-spacing:1px}
 .side{width:150px;background:#121927;border-right:1px solid #222c42;padding:14px 10px;display:flex;flex-direction:column;gap:8px}
 .side .item{display:flex;align-items:center;gap:8px;font-size:12px;color:#8fa0bb;padding:8px 10px;border-radius:8px}
 .side .item.on{background:#22305a;color:#9db6ff}
+.side .item.on2{background:rgba(35,194,160,.10);color:#5ee08b}
+.mono{font-family:Consolas,monospace;font-size:9.5px;color:#cfe0ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mainp{flex:1;padding:14px;display:flex;flex-direction:column;gap:12px}
 .chips{display:flex;gap:10px}
 .chip{flex:1;background:#1a2336;border:1px solid #2a3550;border-radius:10px;padding:10px 12px}
@@ -37,8 +39,8 @@ h1{font-size:44px;letter-spacing:1px}
 .row{display:flex;gap:12px;flex:1}
 .card{flex:1;background:#1a2336;border:1px solid #2a3550;border-radius:10px;padding:12px}
 .card h4{font-size:12px;color:#cfe0ff;margin-bottom:10px;font-weight:600}
-.trow{display:flex;justify-content:space-between;font-size:11px;color:#8fa0bb;padding:5px 0;border-bottom:1px solid #222c42}
-.tag{padding:2px 8px;border-radius:10px;font-size:10px;background:#17382a;color:#5ee08b}
+.trow{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px;color:#8fa0bb;padding:5px 0;border-bottom:1px solid #222c42}
+.tag{padding:2px 8px;border-radius:10px;font-size:10px;background:#17382a;color:#5ee08b;white-space:nowrap}
 .tag.off{background:#2a2e5a;color:#aab0ff}
 .term{position:absolute;right:-24px;bottom:-30px;width:430px;height:230px;background:#0b0f18;border:1px solid #2a3550;
   border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.6);overflow:hidden}
@@ -56,7 +58,7 @@ h1{font-size:44px;letter-spacing:1px}
     <p class="sub">让局域网里的 AI 安全地以 root 执行命令——<br>密钥分层下发，全程审计，无需暴露 SSH 密码。</p>
     <div class="feats">
       <div class="feat"><div class="ic">🔑</div><div><b>两层鉴权</b><p>MCP 身份密钥只管连接；每次执行还需短期临时授权码，可设次数、随时吊销。</p></div></div>
-      <div class="feat"><div class="ic">🖥️</div><div><b>网页终端</b><p>管理员登录即得交互式 root shell，页面内打开，支持 vim 与窗口自适应。</p></div></div>
+      <div class="feat"><div class="ic">🌐</div><div><b>fnConnect 远程可用</b><p>远程白名单 + 通配端口，出门也能安全登录管理面板；手机端自动适配。</p></div></div>
       <div class="feat"><div class="ic">📋</div><div><b>全程审计</b><p>每条命令记录授权码、来源、退出码与耗时；开关式自动下发，风险提示明确。</p></div></div>
     </div>
   </div>
@@ -65,8 +67,8 @@ h1{font-size:44px;letter-spacing:1px}
       <div class="side">
         <div class="item">▦ 概览</div>
         <div class="item on">🔑 授权码</div>
-        <div class="item">▣ 终端</div>
         <div class="item">📋 审计</div>
+        <div class="item on2">⚙ 设置</div>
         <div class="item">❔ 使用说明</div>
       </div>
       <div class="mainp">
@@ -77,10 +79,10 @@ h1{font-size:44px;letter-spacing:1px}
         </div>
         <div class="row">
           <div class="card">
-            <h4>授权码列表</h4>
-            <div class="trow"><span>ZCode 笔记本</span><span class="tag">有效</span></div>
-            <div class="trow"><span>临时调试</span><span class="tag">有效</span></div>
-            <div class="trow"><span>旧设备</span><span class="tag off">已吊销</span></div>
+            <h4>🌐 远程访问白名单</h4>
+            <div class="trow"><span class="mono">myapp.example.fnconnect.com:*</span><span class="tag">已启用</span></div>
+            <div class="trow"><span class="mono">home.example.fnconnect.com:*</span><span class="tag">已启用</span></div>
+            <div class="trow"><span class="mono">old.example.fnconnect.com:*</span><span class="tag off">已禁用</span></div>
           </div>
           <div class="card">
             <h4>最近执行</h4>
