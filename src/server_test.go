@@ -386,3 +386,271 @@ func TestAutoIssueOneTimeTokens(t *testing.T) {
 		t.Fatal("after disabling auto_issue, missing auth_code should fail again")
 	}
 }
+
+func TestSameOrigin(t *testing.T) {
+	s, _ := newTestServer(t)
+	cases := []struct {
+		name   string
+		origin string
+		host   string
+		xfh    string
+		xff    string
+		want   bool
+	}{
+		{"no origin header allowed", "", "nas.lan:18777", "", "", true},
+		{"origin matches host", "http://nas.lan:18777", "nas.lan:18777", "", "", true},
+		{"cross site rejected when direct", "http://evil.example", "nas.lan:18777", "", "", false},
+		{"origin matches x-forwarded-host", "https://app.example.fnconnect.com", "127.0.0.1:18777", "app.example.fnconnect.com", "1.2.3.4", true},
+		{"origin matches x-original-host", "https://app.example.fnconnect.com", "127.0.0.1:18777", "", "1.2.3.4", true},
+		{"proxied request without forwarded host", "https://app.example.fnconnect.com", "127.0.0.1:18777", "", "1.2.3.4", true},
+		{"forged xff is non-browser only, tier-4 allows", "http://evil.example", "nas.lan:18777", "", "1.2.3.4", true},
+		{"malformed origin rejected", "not-a-url", "nas.lan:18777", "", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "/admin/login", nil)
+			r.Host = tc.host
+			if tc.origin != "" {
+				r.Header.Set("Origin", tc.origin)
+			}
+			if tc.xfh != "" {
+				r.Header.Set("X-Forwarded-Host", tc.xfh)
+			}
+			if tc.xff != "" {
+				r.Header.Set("X-Forwarded-For", tc.xff)
+			}
+			if got := s.sameOrigin(r); got != tc.want {
+				t.Fatalf("sameOrigin = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoginWrongPasswordChinese(t *testing.T) {
+	s, store := newTestServer(t)
+	if err := store.SetupAdmin("password123"); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(`{"password":"bad"}`))
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "口令错误") {
+		t.Fatalf("body should be Chinese message, got %q", w.Body.String())
+	}
+}
+
+func TestSameOriginTrustedList(t *testing.T) {
+	s, _ := newTestServer(t)
+	// 模拟真机实测的 fnConnect 场景：网关改写 Host、无任何转发头
+	r := httptest.NewRequest(http.MethodPost, "/admin/login", nil)
+	r.Host = "192.0.2.10:3078"
+	r.Header.Set("Origin", "https://myapp.example.fnconnect.com:35803")
+	if s.sameOrigin(r) {
+		t.Fatal("empty allowlist must not accept rewritten-host origin")
+	}
+	if err := s.store.AddTrustedOrigin("https://myapp.example.fnconnect.com:35803/"); err != nil {
+		t.Fatal(err)
+	}
+	got := s.store.TrustedOrigins()
+	if len(got) != 1 || got[0].Host != "myapp.example.fnconnect.com:35803" || got[0].Disabled {
+		t.Fatalf("normalize failed: %+v", got)
+	}
+	if !s.sameOrigin(r) {
+		t.Fatal("allowlisted origin must be accepted")
+	}
+	r.Header.Set("Origin", "https://evil.example")
+	if s.sameOrigin(r) {
+		t.Fatal("non-listed origin must stay rejected")
+	}
+	// 禁用后不再放行，启用后恢复
+	if !s.store.SetTrustedOriginDisabled("myapp.example.fnconnect.com:35803", true) {
+		t.Fatal("disable should hit existing entry")
+	}
+	if s.sameOrigin(r) && r.Header.Get("Origin") == "https://evil.example" {
+		t.Fatal("disabled entry must not accept evil origin")
+	}
+	r.Header.Set("Origin", "https://myapp.example.fnconnect.com:35803")
+	if s.sameOrigin(r) {
+		t.Fatal("disabled entry must not be accepted")
+	}
+	if !s.store.SetTrustedOriginDisabled("myapp.example.fnconnect.com:35803", false) {
+		t.Fatal("enable should hit existing entry")
+	}
+	if !s.sameOrigin(r) {
+		t.Fatal("re-enabled entry must be accepted again")
+	}
+	// 删除后恢复拒绝
+	if !s.store.RemoveTrustedOrigin("myapp.example.fnconnect.com:35803") {
+		t.Fatal("remove should hit existing entry")
+	}
+	if s.sameOrigin(r) {
+		t.Fatal("removed entry must stay rejected")
+	}
+}
+
+func TestSettingsTrustedOriginsAPI(t *testing.T) {
+	s, _ := newTestServer(t)
+	cookie := loginAdmin(t, s)
+	post := func(body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/admin/settings", strings.NewReader(body))
+		r.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w
+	}
+	if w := post(`{"trusted_origin_add":"a.example.fnconnect.com:1234"}`); w.Code != http.StatusOK {
+		t.Fatalf("add failed: %d %s", w.Code, w.Body.String())
+	}
+	if w := post(`{"trusted_origin_add":" https://b.example.fnconnect.com:5678/ "}`); w.Code != http.StatusOK {
+		t.Fatalf("add2 failed: %d %s", w.Code, w.Body.String())
+	}
+	if w := post(`{"trusted_origin_add":"a.example.fnconnect.com:1234"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("duplicate add must fail: %d", w.Code)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/admin/settings", nil)
+	r.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	var out struct {
+		TrustedOrigins []struct {
+			Host     string `json:"host"`
+			Disabled bool   `json:"disabled"`
+		} `json:"trusted_origins"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.TrustedOrigins) != 2 || out.TrustedOrigins[0].Host != "a.example.fnconnect.com:1234" || out.TrustedOrigins[1].Host != "b.example.fnconnect.com:5678" {
+		t.Fatalf("unexpected settings: %+v", out.TrustedOrigins)
+	}
+	// 禁用 → 登录被拒；启用 → 恢复
+	if w := post(`{"trusted_origin_disable":"a.example.fnconnect.com:1234"}`); w.Code != http.StatusOK {
+		t.Fatalf("disable failed: %d", w.Code)
+	}
+	r2 := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(`{"password":"password123"}`))
+	r2.Host = "192.0.2.10:3078"
+	r2.Header.Set("Origin", "https://a.example.fnconnect.com:1234")
+	w2 := httptest.NewRecorder()
+	s.ServeHTTP(w2, r2)
+	if w2.Code != http.StatusForbidden {
+		t.Fatalf("disabled entry must reject proxied origin, got %d", w2.Code)
+	}
+	if w := post(`{"trusted_origin_enable":"a.example.fnconnect.com:1234"}`); w.Code != http.StatusOK {
+		t.Fatalf("enable failed: %d", w.Code)
+	}
+	w2 = httptest.NewRecorder()
+	s.ServeHTTP(w2, r2)
+	if w2.Code == http.StatusForbidden {
+		t.Fatal("re-enabled entry must accept proxied origin again")
+	}
+	// 删除后恢复拒绝
+	if w := post(`{"trusted_origin_remove":"a.example.fnconnect.com:1234"}`); w.Code != http.StatusOK {
+		t.Fatalf("remove failed: %d", w.Code)
+	}
+	w2 = httptest.NewRecorder()
+	s.ServeHTTP(w2, r2)
+	if w2.Code != http.StatusForbidden {
+		t.Fatalf("removed entry must reject proxied origin, got %d", w2.Code)
+	}
+	// 未登录不能改白名单
+	r3 := httptest.NewRequest(http.MethodPost, "/admin/settings", strings.NewReader(`{"trusted_origin_add":"evil.example"}`))
+	w3 := httptest.NewRecorder()
+	s.ServeHTTP(w3, r3)
+	if w3.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated set must be rejected, got %d", w3.Code)
+	}
+}
+
+func TestChangePassword(t *testing.T) {
+	s, store := newTestServer(t)
+	if err := store.SetupAdmin("old-password-1"); err != nil {
+		t.Fatal(err)
+	}
+	// 用旧口令登录拿会话(loginAdmin 走 /admin/setup,管理员已存在会冲突)
+	lr := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(`{"password":"old-password-1"}`))
+	lw := httptest.NewRecorder()
+	s.ServeHTTP(lw, lr)
+	if lw.Code != http.StatusOK {
+		t.Fatalf("login failed: %d %s", lw.Code, lw.Body.String())
+	}
+	cookie := (*http.Cookie)(nil)
+	for _, c := range lw.Result().Cookies() {
+		if c.Name == sessionCookie {
+			cookie = c
+		}
+	}
+	if cookie == nil {
+		t.Fatal("no session cookie")
+	}
+	post := func(body string, withSession bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/admin/password", strings.NewReader(body))
+		if withSession {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w
+	}
+	// 未登录不能改
+	if w := post(`{"old_password":"old-password-1","new_password":"new-password-1"}`, false); w.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated change must fail: %d", w.Code)
+	}
+	// 旧口令错 → 401
+	if w := post(`{"old_password":"wrong","new_password":"new-password-1"}`, true); w.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong old password must be 401, got %d", w.Code)
+	}
+	// 新口令太短 → 400
+	if w := post(`{"old_password":"old-password-1","new_password":"short"}`, true); w.Code != http.StatusBadRequest {
+		t.Fatalf("short new password must be 400, got %d", w.Code)
+	}
+	// 正确修改 → 成功且旧会话失效
+	if w := post(`{"old_password":"old-password-1","new_password":"new-password-1"}`, true); w.Code != http.StatusOK {
+		t.Fatalf("change failed: %d %s", w.Code, w.Body.String())
+	}
+	if store.VerifyAdmin("old-password-1") {
+		t.Fatal("old password must no longer verify")
+	}
+	if !store.VerifyAdmin("new-password-1") {
+		t.Fatal("new password must verify")
+	}
+	// 原会话已作废:用旧 cookie 访问管理接口应 401
+	r := httptest.NewRequest(http.MethodGet, "/admin/settings", nil)
+	r.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("old session must be revoked after password change, got %d", w.Code)
+	}
+	// 新口令可登录
+	login := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(`{"password":"new-password-1"}`))
+	w2 := httptest.NewRecorder()
+	s.ServeHTTP(w2, login)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("login with new password failed: %d", w2.Code)
+	}
+}
+
+func TestOriginHostMatches(t *testing.T) {
+	cases := []struct {
+		origin, entry string
+		want          bool
+	}{
+		{"myapp.example.fnconnect.com:35803", "myapp.example.fnconnect.com:35803", true},
+		{"myapp.example.fnconnect.com:41635", "myapp.example.fnconnect.com:35803", false},
+		{"myapp.example.fnconnect.com:41635", "myapp.example.fnconnect.com:*", true},
+		{"myapp.example.fnconnect.com", "myapp.example.fnconnect.com:*", true},
+		{"myapp.example.fnconnect.com:1", "myapp.example.fnconnect.com", true},        // 无端口条目匹配任意端口
+		{"evil.example:1", "*.example.fnconnect.com:*", false},                     // 主机通配不支持前缀(保持简单精确)
+		{"evil.example:80", "myapp.example.fnconnect.com:*", false},
+		{"MyApp.example.fnconnect.com:9", "myapp.example.fnconnect.com:*", true},      // 大小写
+		{"myapp.example.fnconnect.com:9", "*:*", true},                        // 全通配
+	}
+	for _, tc := range cases {
+		if got := originHostMatches(tc.origin, tc.entry); got != tc.want {
+			t.Fatalf("originHostMatches(%q,%q) = %v, want %v", tc.origin, tc.entry, got, tc.want)
+		}
+	}
+}

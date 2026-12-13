@@ -13,23 +13,26 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-var terminalUpgrader = websocket.Upgrader{
-	ReadBufferSize:  4096,
-	WriteBufferSize: 32768,
-	CheckOrigin:     func(r *http.Request) bool { return sameOrigin(r) },
+func terminalUpgrader(s *Server) websocket.Upgrader {
+	return websocket.Upgrader{
+		ReadBufferSize:  4096,
+		WriteBufferSize: 32768,
+		CheckOrigin:     func(r *http.Request) bool { return s.sameOrigin(r) },
+	}
 }
 
 func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	// Terminal is intentionally restricted to the admin session; AI tokens cannot reach it.
 	if !s.store.VerifySession(readSessionCookie(r)) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		http.Error(w, "未登录或会话已过期", http.StatusUnauthorized)
 		return
 	}
-	if !sameOrigin(r) {
-		http.Error(w, "forbidden origin", http.StatusForbidden)
+	if !s.sameOrigin(r) {
+		http.Error(w, "请求来源校验未通过，已被拒绝", http.StatusForbidden)
 		return
 	}
-	conn, err := terminalUpgrader.Upgrade(w, r, nil)
+	up := terminalUpgrader(s)
+	conn, err := up.Upgrade(w, r, nil)
 	if err != nil {
 		return
 	}

@@ -57,7 +57,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !sameOrigin(r) {
+	if !s.sameOrigin(r) {
 		http.Error(w, "forbidden origin", http.StatusForbidden)
 		return
 	}

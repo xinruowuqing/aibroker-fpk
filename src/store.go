@@ -15,6 +15,13 @@ import (
 	"time"
 )
 
+var (
+	errInvalidOrigin = errors.New("域名格式无效（示例：myapp.example.fnconnect.com:35803）")
+	errOriginExists  = errors.New("该条目已在白名单中")
+	errOriginLimit   = errors.New("白名单最多 20 条")
+	errWrongPassword = errors.New("当前口令错误")
+)
+
 // TokenRecord stores only a hash of the issued token. The plaintext is shown once.
 type TokenRecord struct {
 	ID        string    `json:"id"`
@@ -60,6 +67,15 @@ type MCPIdentity struct {
 
 type Settings struct {
 	AutoIssue bool `json:"auto_issue"`
+	// TrustedOrigins 额外放行的 Origin 主机（host:port），用于 fnConnect
+	// 这类改写 Host、不加转发头的网关。由管理员会话写入，存 settings.json。
+	// Disabled 条目保留配置但不参与放行。
+	TrustedOrigins []TrustedOrigin `json:"trusted_origins,omitempty"`
+}
+
+type TrustedOrigin struct {
+	Host     string `json:"host"`
+	Disabled bool   `json:"disabled,omitempty"`
 }
 
 type ephemeralToken struct {
@@ -221,6 +237,33 @@ func (s *Store) VerifyAdmin(password string) bool {
 	}
 	got := hashPassword(password, s.admin.Salt)
 	return subtle.ConstantTimeCompare([]byte(got), []byte(s.admin.Hash)) == 1
+}
+
+// ChangeAdminPassword 验证旧口令后重设口令；成功后作废所有已有会话。
+func (s *Store) ChangeAdminPassword(oldPassword, newPassword string) error {
+	if len(newPassword) < 8 {
+		return errors.New("新口令至少 8 个字符")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.admin == nil {
+		return errors.New("管理员尚未初始化")
+	}
+	got := hashPassword(oldPassword, s.admin.Salt)
+	if subtle.ConstantTimeCompare([]byte(got), []byte(s.admin.Hash)) != 1 {
+		return errWrongPassword
+	}
+	salt := hex.EncodeToString(randomBytes(16))
+	s.admin = &AdminRecord{Salt: salt, Hash: hashPassword(newPassword, salt), CreatedAt: s.admin.CreatedAt}
+	b, err := json.Marshal(s.admin)
+	if err != nil {
+		return err
+	}
+	if err := writePrivate(s.path("admin.json"), b); err != nil {
+		return err
+	}
+	s.sessions = make(map[string]time.Time)
+	return nil
 }
 
 func (s *Store) CreateSession() string {
@@ -616,4 +659,110 @@ func (s *Store) SetAutoIssue(enabled bool) error {
 		return err
 	}
 	return writePrivate(s.path("settings.json"), b)
+}
+
+// normalizeOriginHost 统一 Origin 白名单条目为小写 host:port 形式。
+// 端口为 * 时保留（匹配任意端口），如 myapp.example.fnconnect.com:*。
+func normalizeOriginHost(v string) string {
+	v = strings.TrimSpace(strings.ToLower(v))
+	v = strings.TrimPrefix(v, "http://")
+	v = strings.TrimPrefix(v, "https://")
+	v = strings.TrimSuffix(v, "/")
+	return v
+}
+
+// SetTrustedOrigins replaces the Origin allowlist for proxied access.
+func (s *Store) SetTrustedOrigins(list []TrustedOrigin) error {
+	out := make([]TrustedOrigin, 0, len(list))
+	seen := make(map[string]bool, len(list))
+	for _, item := range list {
+		host := normalizeOriginHost(item.Host)
+		if host == "" || len(host) > 255 || seen[host] {
+			continue
+		}
+		seen[host] = true
+		out = append(out, TrustedOrigin{Host: host, Disabled: item.Disabled})
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings.TrustedOrigins = out
+	b, err := json.Marshal(s.settings)
+	if err != nil {
+		return err
+	}
+	return writePrivate(s.path("settings.json"), b)
+}
+
+// AddTrustedOrigin appends an enabled entry; duplicate hosts keep the first entry.
+func (s *Store) AddTrustedOrigin(host string) error {
+	host = normalizeOriginHost(host)
+	if host == "" || len(host) > 255 {
+		return errInvalidOrigin
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, item := range s.settings.TrustedOrigins {
+		if item.Host == host {
+			return errOriginExists
+		}
+	}
+	if len(s.settings.TrustedOrigins) >= 20 {
+		return errOriginLimit
+	}
+	s.settings.TrustedOrigins = append(s.settings.TrustedOrigins, TrustedOrigin{Host: host})
+	b, err := json.Marshal(s.settings)
+	if err != nil {
+		return err
+	}
+	return writePrivate(s.path("settings.json"), b)
+}
+
+// SetTrustedOriginDisabled toggles an entry's Disabled flag by host.
+func (s *Store) SetTrustedOriginDisabled(host string, disabled bool) bool {
+	host = normalizeOriginHost(host)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.settings.TrustedOrigins {
+		if s.settings.TrustedOrigins[i].Host == host {
+			s.settings.TrustedOrigins[i].Disabled = disabled
+			b, err := json.Marshal(s.settings)
+			if err != nil {
+				return false
+			}
+			if writePrivate(s.path("settings.json"), b) != nil {
+				return false
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// RemoveTrustedOrigin deletes an entry by host; reports whether it existed.
+func (s *Store) RemoveTrustedOrigin(host string) bool {
+	host = normalizeOriginHost(host)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := s.settings.TrustedOrigins
+	for i := range list {
+		if list[i].Host == host {
+			s.settings.TrustedOrigins = append(list[:i:i], list[i+1:]...)
+			b, err := json.Marshal(s.settings)
+			if err != nil {
+				return false
+			}
+			if writePrivate(s.path("settings.json"), b) != nil {
+				return false
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// TrustedOrigins returns a copy of the current Origin allowlist.
+func (s *Store) TrustedOrigins() []TrustedOrigin {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]TrustedOrigin(nil), s.settings.TrustedOrigins...)
 }
