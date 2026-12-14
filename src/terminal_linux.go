@@ -23,12 +23,12 @@ func terminalUpgrader(s *Server) websocket.Upgrader {
 
 func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	// Terminal is intentionally restricted to the admin session; AI tokens cannot reach it.
-	if !s.store.VerifySession(readSessionCookie(r)) {
+	sessionID := readSessionCookie(r)
+	if !s.store.VerifySession(sessionID) {
 		http.Error(w, "未登录或会话已过期", http.StatusUnauthorized)
 		return
 	}
-	if !s.sameOrigin(r) {
-		http.Error(w, "请求来源校验未通过，已被拒绝", http.StatusForbidden)
+	if !s.requireSameOrigin(w, r) {
 		return
 	}
 	up := terminalUpgrader(s)
@@ -37,6 +37,27 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
+	if !s.registerTerminal(sessionID, conn) {
+		return
+	}
+	defer s.unregisterTerminal(sessionID, conn)
+	monitorDone := make(chan struct{})
+	defer close(monitorDone)
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-monitorDone:
+				return
+			case <-ticker.C:
+				if !s.store.VerifySession(sessionID) {
+					_ = conn.Close()
+					return
+				}
+			}
+		}
+	}()
 	conn.SetReadLimit(64 * 1024)
 
 	ptmx, tty, err := openPTY()

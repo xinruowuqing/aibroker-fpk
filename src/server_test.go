@@ -6,10 +6,16 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+type testCloser struct{ closed bool }
+
+func (c *testCloser) Close() error { c.closed = true; return nil }
 
 func newTestServer(t *testing.T) (*Server, *Store) {
 	t.Helper()
@@ -127,17 +133,53 @@ func TestTokenLifecycle(t *testing.T) {
 	if err != nil || plain == "" || len(plain) < 30 {
 		t.Fatalf("CreateToken failed: %v plain=%q", err, plain)
 	}
-	if _, ok := store.VerifyToken(plain); !ok {
+	if _, ok, err := store.VerifyToken(plain); err != nil || !ok {
 		t.Fatal("first use should succeed")
 	}
-	if _, ok := store.VerifyToken(plain); ok {
+	if _, ok, err := store.VerifyToken(plain); err != nil || ok {
 		t.Fatal("second use should fail (max_uses=1)")
 	}
-	if !store.RevokeToken(rec.ID) {
+	if ok, err := store.RevokeToken(rec.ID); err != nil || !ok {
 		t.Fatal("revoke should succeed")
 	}
-	if _, ok := store.VerifyToken("garbage"); ok {
+	if _, ok, err := store.VerifyToken("garbage"); err != nil || ok {
 		t.Fatal("unknown token should fail")
+	}
+}
+
+func TestStoreRejectsCorruptAuthFiles(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "admin.json"), []byte(`{`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewStore(dir); err == nil {
+		t.Fatal("corrupt admin.json must prevent startup")
+	}
+	dir = t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "mcp_identity.json"), []byte(`{"key":""}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewStore(dir); err == nil {
+		t.Fatal("invalid mcp_identity.json must prevent startup")
+	}
+}
+
+func TestTokenUseRollsBackWhenPersistenceFails(t *testing.T) {
+	_, store := newTestServer(t)
+	rec, plain, err := store.CreateToken("persist", 3600, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	badPath := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(badPath, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store.dataDir = badPath
+	if _, ok, err := store.VerifyToken(plain); err == nil || ok {
+		t.Fatalf("failed persistence must reject execution: ok=%v err=%v", ok, err)
+	}
+	if rec.Used != 0 {
+		t.Fatalf("failed persistence must roll back use count, got %d", rec.Used)
 	}
 }
 
@@ -394,17 +436,18 @@ func TestSameOrigin(t *testing.T) {
 		origin string
 		host   string
 		xfh    string
+		xoh    string
 		xff    string
 		want   bool
 	}{
-		{"no origin header allowed", "", "nas.lan:18777", "", "", true},
-		{"origin matches host", "http://nas.lan:18777", "nas.lan:18777", "", "", true},
-		{"cross site rejected when direct", "http://evil.example", "nas.lan:18777", "", "", false},
-		{"origin matches x-forwarded-host", "https://app.example.fnconnect.com", "127.0.0.1:18777", "app.example.fnconnect.com", "1.2.3.4", true},
-		{"origin matches x-original-host", "https://app.example.fnconnect.com", "127.0.0.1:18777", "", "1.2.3.4", true},
-		{"proxied request without forwarded host", "https://app.example.fnconnect.com", "127.0.0.1:18777", "", "1.2.3.4", true},
-		{"forged xff is non-browser only, tier-4 allows", "http://evil.example", "nas.lan:18777", "", "1.2.3.4", true},
-		{"malformed origin rejected", "not-a-url", "nas.lan:18777", "", "", false},
+		{"no origin header allowed", "", "nas.lan:18777", "", "", "", true},
+		{"origin matches host", "http://nas.lan:18777", "nas.lan:18777", "", "", "", true},
+		{"cross site rejected when direct", "http://evil.example", "nas.lan:18777", "", "", "", false},
+		{"origin matches x-forwarded-host", "https://app.example.fnconnect.com", "127.0.0.1:18777", "app.example.fnconnect.com", "", "192.0.2.25", true},
+		{"origin matches x-original-host", "https://app.example.fnconnect.com", "127.0.0.1:18777", "", "app.example.fnconnect.com", "192.0.2.25", true},
+		{"proxy origin requires trusted allowlist", "https://app.example.fnconnect.com", "127.0.0.1:18777", "", "", "192.0.2.25", false},
+		{"forged xff does not allow cross origin", "http://evil.example", "nas.lan:18777", "", "", "192.0.2.25", false},
+		{"malformed origin rejected", "not-a-url", "nas.lan:18777", "", "", "", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -416,6 +459,9 @@ func TestSameOrigin(t *testing.T) {
 			if tc.xfh != "" {
 				r.Header.Set("X-Forwarded-Host", tc.xfh)
 			}
+			if tc.xoh != "" {
+				r.Header.Set("X-Original-Host", tc.xoh)
+			}
 			if tc.xff != "" {
 				r.Header.Set("X-Forwarded-For", tc.xff)
 			}
@@ -423,6 +469,108 @@ func TestSameOrigin(t *testing.T) {
 				t.Fatalf("sameOrigin = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestMCPToolSchemaTracksAutoIssue(t *testing.T) {
+	s, store := newTestServer(t)
+	getRequired := func() []string {
+		t.Helper()
+		resp := s.dispatchMCP(context.Background(), rpcRequest{Method: "tools/list"})
+		result := resp.Result.(map[string]any)
+		tools := result["tools"].([]any)
+		tool := tools[0].(map[string]any)
+		schema := tool["inputSchema"].(map[string]any)
+		return schema["required"].([]string)
+	}
+	if got := getRequired(); len(got) != 2 || got[1] != "auth_code" {
+		t.Fatalf("manual mode required fields = %v", got)
+	}
+	if err := store.SetAutoIssue(true); err != nil {
+		t.Fatal(err)
+	}
+	if got := getRequired(); len(got) != 1 || got[0] != "command" {
+		t.Fatalf("auto issue mode required fields = %v", got)
+	}
+}
+
+func TestClientIPIgnoresForwardedHeader(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "/admin/login", nil)
+	r.RemoteAddr = "192.0.2.25:4123"
+	r.Header.Set("X-Forwarded-For", "198.51.100.9")
+	if got := clientIP(r); got != "192.0.2.25" {
+		t.Fatalf("clientIP = %q, want remote peer IP", got)
+	}
+}
+
+func TestAdminMutationReturnsForbiddenForCrossOrigin(t *testing.T) {
+	s, store := newTestServer(t)
+	cookie := loginAdmin(t, s)
+	r := httptest.NewRequest(http.MethodPost, "/admin/settings", strings.NewReader(`{"auto_issue":true}`))
+	r.AddCookie(cookie)
+	r.Host = "nas.lan:18777"
+	r.Header.Set("Origin", "http://evil.example")
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin mutation status = %d, want 403", w.Code)
+	}
+	if store.Settings().AutoIssue {
+		t.Fatal("cross-origin request changed settings")
+	}
+}
+
+func TestLogoutRejectsCrossOrigin(t *testing.T) {
+	s, _ := newTestServer(t)
+	cookie := loginAdmin(t, s)
+	r := httptest.NewRequest(http.MethodPost, "/admin/logout", nil)
+	r.AddCookie(cookie)
+	r.Host = "nas.lan:18777"
+	r.Header.Set("Origin", "http://evil.example")
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin logout status = %d, want 403", w.Code)
+	}
+}
+
+func TestTerminalRegistryTracksSessionAndCloses(t *testing.T) {
+	s, store := newTestServer(t)
+	cookie := loginAdmin(t, s)
+	conn := &testCloser{}
+	if !s.registerTerminal(cookie.Value, conn) {
+		t.Fatal("valid session should register terminal")
+	}
+	s.closeTerminals(cookie.Value)
+	if !conn.closed {
+		t.Fatal("logout should close registered terminal")
+	}
+	next := &testCloser{}
+	if !s.registerTerminal(cookie.Value, next) {
+		t.Fatal("session should remain valid before password change")
+	}
+	if err := store.ChangeAdminPassword("password123", "new-password-1"); err != nil {
+		t.Fatal(err)
+	}
+	s.closeAllTerminals()
+	if !next.closed {
+		t.Fatal("password change should close all terminals")
+	}
+	if s.registerTerminal(cookie.Value, &testCloser{}) {
+		t.Fatal("revoked session must not register terminal")
+	}
+}
+
+func TestCappedWriterConsumesOutputAfterLimit(t *testing.T) {
+	w := cappedWriter{cap: 4}
+	input := []byte("abcdef")
+	n, err := w.Write(input)
+	if err != nil || n != len(input) || w.String() != "abcd" {
+		t.Fatalf("first write = (%d, %v, %q)", n, err, w.String())
+	}
+	n, err = w.Write([]byte("more"))
+	if err != nil || n != 4 || w.String() != "abcd" {
+		t.Fatalf("write after cap = (%d, %v, %q)", n, err, w.String())
 	}
 }
 
@@ -466,7 +614,7 @@ func TestSameOriginTrustedList(t *testing.T) {
 		t.Fatal("non-listed origin must stay rejected")
 	}
 	// 禁用后不再放行，启用后恢复
-	if !s.store.SetTrustedOriginDisabled("myapp.example.fnconnect.com:35803", true) {
+	if err := s.store.SetTrustedOriginDisabled("myapp.example.fnconnect.com:35803", true); err != nil {
 		t.Fatal("disable should hit existing entry")
 	}
 	if s.sameOrigin(r) && r.Header.Get("Origin") == "https://evil.example" {
@@ -476,14 +624,14 @@ func TestSameOriginTrustedList(t *testing.T) {
 	if s.sameOrigin(r) {
 		t.Fatal("disabled entry must not be accepted")
 	}
-	if !s.store.SetTrustedOriginDisabled("myapp.example.fnconnect.com:35803", false) {
+	if err := s.store.SetTrustedOriginDisabled("myapp.example.fnconnect.com:35803", false); err != nil {
 		t.Fatal("enable should hit existing entry")
 	}
 	if !s.sameOrigin(r) {
 		t.Fatal("re-enabled entry must be accepted again")
 	}
 	// 删除后恢复拒绝
-	if !s.store.RemoveTrustedOrigin("myapp.example.fnconnect.com:35803") {
+	if err := s.store.RemoveTrustedOrigin("myapp.example.fnconnect.com:35803"); err != nil {
 		t.Fatal("remove should hit existing entry")
 	}
 	if s.sameOrigin(r) {
@@ -642,11 +790,11 @@ func TestOriginHostMatches(t *testing.T) {
 		{"myapp.example.fnconnect.com:41635", "myapp.example.fnconnect.com:35803", false},
 		{"myapp.example.fnconnect.com:41635", "myapp.example.fnconnect.com:*", true},
 		{"myapp.example.fnconnect.com", "myapp.example.fnconnect.com:*", true},
-		{"myapp.example.fnconnect.com:1", "myapp.example.fnconnect.com", true},        // 无端口条目匹配任意端口
-		{"evil.example:1", "*.example.fnconnect.com:*", false},                     // 主机通配不支持前缀(保持简单精确)
+		{"myapp.example.fnconnect.com:1", "myapp.example.fnconnect.com", true}, // 无端口条目匹配任意端口
+		{"evil.example:1", "*.example.fnconnect.com:*", false},                 // 主机通配不支持前缀(保持简单精确)
 		{"evil.example:80", "myapp.example.fnconnect.com:*", false},
-		{"MyApp.example.fnconnect.com:9", "myapp.example.fnconnect.com:*", true},      // 大小写
-		{"myapp.example.fnconnect.com:9", "*:*", true},                        // 全通配
+		{"MyApp.example.fnconnect.com:9", "myapp.example.fnconnect.com:*", true}, // 大小写
+		{"myapp.example.fnconnect.com:9", "*:*", true},                           // 全通配
 	}
 	for _, tc := range cases {
 		if got := originHostMatches(tc.origin, tc.entry); got != tc.want {

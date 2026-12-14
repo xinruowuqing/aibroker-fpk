@@ -31,7 +31,7 @@ SKILL = _env_path("FPK_SKILL_DIR", r"C:\path\to\fn-fpk-builder-skill")
 FPK_SCRIPT = SKILL / "scripts" / "fpk.py"
 
 APPNAME = "aibroker"
-VERSION = "1.1.12"
+VERSION = "1.1.13"
 FNPACK_VERSION = "1.2.3"
 FNPACK_SHA256 = "d7af4bd716b009c58f5bcd931615f39db121e7d4b75dc759e575c4fb2879b6ee"
 FNPACK_URL = "https://static2.fnnas.com/fnpack/fnpack-1.2.3-windows-amd64"
@@ -303,7 +303,11 @@ def package_fpk(staging, arch, out_dir):
 
 def run_skill(args):
     cmd = [sys.executable, str(FPK_SCRIPT)] + args
-    r = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True)
+    # fpk.py may emit package metadata containing emoji/CJK. Windows Python
+    # otherwise decodes the pipe with the active GBK code page and can fail
+    # before the JSON report reaches the builder.
+    r = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
     if r.returncode != 0:
         die(f"skill 命令失败：{' '.join(cmd)}\n{r.stdout}\n{r.stderr}")
     return r.stdout

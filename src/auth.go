@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -54,17 +55,9 @@ func hashPassword(password, saltHex string) string {
 	return hex.EncodeToString(pbkdf2Key([]byte(password), salt, pbkdf2Iterations, 32))
 }
 
-// sameOrigin mitigates DNS-rebinding / CSRF for browser-initiated requests.
-// 经 fnConnect（实测网关把 Host 改写为内网地址、不携带 X-Forwarded-*）
-// 这类代理访问时，无法从请求头区分"经网关"与"直连"，因此除按层级校验外，
-// 允许 Origin 命中管理员配置的白名单（settings.trusted_origins，仅管理员
-// 会话可写）。白名单之外的校验行为与直连场景一致。
-//  1. 无 Origin（非浏览器客户端，仍需会话或令牌才能操作）；
-//  2. Origin 与 Host / X-Forwarded-Host / X-Original-Host 一致；
-//  3. Origin 命中管理员白名单；
-//  4. 请求带 X-Forwarded-For（确经代理转发）。浏览器无法伪造
-//     X-Forwarded-*（跨站自定义头会被 CORS 预检拦截），非浏览器客户端
-//     本来就可以不带 Origin，所以第 4 条不会给跨站攻击开口子。
+// sameOrigin protects browser requests from cross-site access. Forwarding headers are
+// only host candidates; X-Forwarded-For is never treated as proof of a trusted proxy.
+// fnConnect deployments with rewritten Host values use the admin-managed origin allowlist.
 func (s *Server) sameOrigin(r *http.Request) bool {
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin == "" {
@@ -88,13 +81,16 @@ func (s *Server) sameOrigin(r *http.Request) bool {
 			return true
 		}
 	}
-	if r.Header.Get("X-Forwarded-For") != "" {
-		log.Printf("放行代理请求: Origin=%q Host=%q X-Forwarded-Host=%q IP=%s",
-			origin, r.Host, r.Header.Get("X-Forwarded-Host"), clientIP(r))
-		return true
-	}
 	log.Printf("拒绝跨站请求: Origin=%q Host=%q X-Forwarded-Host=%q IP=%s",
 		origin, r.Host, r.Header.Get("X-Forwarded-Host"), clientIP(r))
+	return false
+}
+
+func (s *Server) requireSameOrigin(w http.ResponseWriter, r *http.Request) bool {
+	if s.sameOrigin(r) {
+		return true
+	}
+	http.Error(w, "请求来源校验未通过，已被拒绝", http.StatusForbidden)
 	return false
 }
 
@@ -149,11 +145,10 @@ func bearerToken(r *http.Request) string {
 }
 
 func clientIP(r *http.Request) string {
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		return strings.TrimSpace(strings.Split(fwd, ",")[0])
-	}
-	host, _, ok := strings.Cut(r.RemoteAddr, ":")
-	if !ok {
+	// Without a configured trusted-proxy boundary, X-Forwarded-For is caller-controlled
+	// and cannot safely identify a client for login throttling.
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
 		return r.RemoteAddr
 	}
 	return host

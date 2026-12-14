@@ -57,8 +57,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.sameOrigin(r) {
-		http.Error(w, "forbidden origin", http.StatusForbidden)
+	if !s.requireSameOrigin(w, r) {
 		return
 	}
 	if v := strings.TrimSpace(r.Header.Get("MCP-Protocol-Version")); v != "" && !supportedProtocolVersions[v] {
@@ -128,6 +127,10 @@ func (s *Server) dispatchMCP(ctx context.Context, msg rpcRequest) rpcResponse {
 		return base
 
 	case "tools/list":
+		required := []string{"command", "auth_code"}
+		if s.store.Settings().AutoIssue {
+			required = []string{"command"}
+		}
 		base.Result = map[string]any{"tools": []any{
 			map[string]any{
 				"name":        "exec_command",
@@ -147,7 +150,7 @@ func (s *Server) dispatchMCP(ctx context.Context, msg rpcRequest) rpcResponse {
 							"minimum": 1, "maximum": 300,
 						},
 					},
-					"required": []string{"command", "auth_code"},
+					"required": required,
 				},
 			},
 		}}
@@ -180,7 +183,14 @@ func (s *Server) dispatchMCP(ctx context.Context, msg rpcRequest) rpcResponse {
 			authCode, _ = s.store.IssueEphemeralToken()
 			autoIssued = true
 		}
-		rec, ok := s.store.VerifyToken(authCode)
+		rec, ok, verifyErr := s.store.VerifyToken(authCode)
+		if verifyErr != nil {
+			base.Result = map[string]any{
+				"content": []any{map[string]any{"type": "text", "text": "授权状态无法持久化，命令未执行，请检查磁盘空间和应用数据目录权限。"}},
+				"isError": true,
+			}
+			return base
+		}
 		if !ok {
 			base.Result = map[string]any{
 				"content": []any{map[string]any{"type": "text",

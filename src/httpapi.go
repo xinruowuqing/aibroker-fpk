@@ -3,22 +3,26 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 type Server struct {
-	cfg    Config
-	store  *Store
-	mux    *http.ServeMux
-	static fs.FS
+	cfg        Config
+	store      *Store
+	mux        *http.ServeMux
+	static     fs.FS
+	terminalMu sync.Mutex
+	terminals  map[string]map[io.Closer]struct{}
 }
 
 func NewServer(cfg Config, store *Store) *Server {
-	s := &Server{cfg: cfg, store: store, mux: http.NewServeMux()}
+	s := &Server{cfg: cfg, store: store, mux: http.NewServeMux(), terminals: make(map[string]map[io.Closer]struct{})}
 	static, _ := fs.Sub(webAssets, "web")
 	s.static = static
 
@@ -55,6 +59,48 @@ func NewServer(cfg Config, store *Store) *Server {
 		s.serveFile("index.html")(w, r)
 	})
 	return s
+}
+
+func (s *Server) registerTerminal(sessionID string, conn io.Closer) bool {
+	s.terminalMu.Lock()
+	defer s.terminalMu.Unlock()
+	if !s.store.VerifySession(sessionID) {
+		return false
+	}
+	if s.terminals[sessionID] == nil {
+		s.terminals[sessionID] = make(map[io.Closer]struct{})
+	}
+	s.terminals[sessionID][conn] = struct{}{}
+	return true
+}
+
+func (s *Server) unregisterTerminal(sessionID string, conn io.Closer) {
+	s.terminalMu.Lock()
+	defer s.terminalMu.Unlock()
+	delete(s.terminals[sessionID], conn)
+	if len(s.terminals[sessionID]) == 0 {
+		delete(s.terminals, sessionID)
+	}
+}
+
+func (s *Server) closeTerminals(sessionID string) {
+	s.terminalMu.Lock()
+	defer s.terminalMu.Unlock()
+	for conn := range s.terminals[sessionID] {
+		_ = conn.Close()
+	}
+	delete(s.terminals, sessionID)
+}
+
+func (s *Server) closeAllTerminals() {
+	s.terminalMu.Lock()
+	defer s.terminalMu.Unlock()
+	for _, terminals := range s.terminals {
+		for conn := range terminals {
+			_ = conn.Close()
+		}
+	}
+	s.terminals = make(map[string]map[io.Closer]struct{})
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -106,8 +152,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "管理员口令已设置，无需重复初始化", http.StatusConflict)
 		return
 	}
-	if !s.sameOrigin(r) {
-		http.Error(w, "请求来源校验未通过，已被拒绝", http.StatusForbidden)
+	if !s.requireSameOrigin(w, r) {
 		return
 	}
 	var req struct {
@@ -130,8 +175,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "登录尝试过多，请稍后再试", http.StatusTooManyRequests)
 		return
 	}
-	if !s.sameOrigin(r) {
-		http.Error(w, "请求来源校验未通过，已被拒绝", http.StatusForbidden)
+	if !s.requireSameOrigin(w, r) {
 		return
 	}
 	var req struct {
@@ -151,13 +195,18 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	s.store.DeleteSession(readSessionCookie(r))
+	if !s.requireSameOrigin(w, r) {
+		return
+	}
+	sessionID := readSessionCookie(r)
+	s.store.DeleteSession(sessionID)
+	s.closeTerminals(sessionID)
 	setSessionCookie(w, "", -1)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAdmin(w, r) || !s.sameOrigin(r) {
+	if !s.requireAdmin(w, r) || !s.requireSameOrigin(w, r) {
 		return
 	}
 	var req struct {
@@ -175,6 +224,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	s.closeAllTerminals()
 	// 口令已变，作废所有会话（包括当前这个），前端引导重新登录
 	setSessionCookie(w, "", -1)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -218,16 +268,16 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSetSettings(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAdmin(w, r) || !s.sameOrigin(r) {
+	if !s.requireAdmin(w, r) || !s.requireSameOrigin(w, r) {
 		return
 	}
 	var req struct {
 		AutoIssue *bool `json:"auto_issue"`
 		// 白名单操作，四选一：
-		TrustedOriginAdd      *string `json:"trusted_origin_add"`
-		TrustedOriginRemove   *string `json:"trusted_origin_remove"`
-		TrustedOriginEnable   *string `json:"trusted_origin_enable"`
-		TrustedOriginDisable  *string `json:"trusted_origin_disable"`
+		TrustedOriginAdd     *string `json:"trusted_origin_add"`
+		TrustedOriginRemove  *string `json:"trusted_origin_remove"`
+		TrustedOriginEnable  *string `json:"trusted_origin_enable"`
+		TrustedOriginDisable *string `json:"trusted_origin_disable"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -244,20 +294,32 @@ func (s *Server) handleSetSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.TrustedOriginRemove != nil {
-		if !s.store.RemoveTrustedOrigin(*req.TrustedOriginRemove) {
-			http.Error(w, "条目不存在", http.StatusBadRequest)
+		if err := s.store.RemoveTrustedOrigin(*req.TrustedOriginRemove); err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, errOriginMissing) {
+				status = http.StatusBadRequest
+			}
+			http.Error(w, err.Error(), status)
 			return
 		}
 	}
 	if req.TrustedOriginEnable != nil {
-		if !s.store.SetTrustedOriginDisabled(*req.TrustedOriginEnable, false) {
-			http.Error(w, "条目不存在", http.StatusBadRequest)
+		if err := s.store.SetTrustedOriginDisabled(*req.TrustedOriginEnable, false); err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, errOriginMissing) {
+				status = http.StatusBadRequest
+			}
+			http.Error(w, err.Error(), status)
 			return
 		}
 	}
 	if req.TrustedOriginDisable != nil {
-		if !s.store.SetTrustedOriginDisabled(*req.TrustedOriginDisable, true) {
-			http.Error(w, "条目不存在", http.StatusBadRequest)
+		if err := s.store.SetTrustedOriginDisabled(*req.TrustedOriginDisable, true); err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, errOriginMissing) {
+				status = http.StatusBadRequest
+			}
+			http.Error(w, err.Error(), status)
 			return
 		}
 	}
@@ -282,7 +344,7 @@ func (s *Server) handleMCPKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMCPKeyRegenerate(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAdmin(w, r) || !s.sameOrigin(r) {
+	if !s.requireAdmin(w, r) || !s.requireSameOrigin(w, r) {
 		return
 	}
 	k, err := s.store.RegenerateMCPKey()
@@ -324,7 +386,7 @@ func (s *Server) handleAdminAudit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAdmin(w, r) || !s.sameOrigin(r) {
+	if !s.requireAdmin(w, r) || !s.requireSameOrigin(w, r) {
 		return
 	}
 	var req struct {
@@ -360,13 +422,21 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRevoke(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAdmin(w, r) || !s.sameOrigin(r) {
+	if !s.requireAdmin(w, r) || !s.requireSameOrigin(w, r) {
 		return
 	}
 	var req struct {
 		ID string `json:"id"`
 	}
-	if !readJSON(w, r, &req) || !s.store.RevokeToken(req.ID) {
+	if !readJSON(w, r, &req) {
+		return
+	}
+	ok, err := s.store.RevokeToken(req.ID)
+	if err != nil {
+		http.Error(w, "授权状态无法持久化，请检查磁盘空间和应用数据目录权限。", http.StatusInternalServerError)
+		return
+	}
+	if !ok {
 		http.Error(w, "令牌不存在", http.StatusBadRequest)
 		return
 	}

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,7 @@ var (
 	errOriginExists  = errors.New("该条目已在白名单中")
 	errOriginLimit   = errors.New("白名单最多 20 条")
 	errWrongPassword = errors.New("当前口令错误")
+	errOriginMissing = errors.New("条目不存在")
 )
 
 // TokenRecord stores only a hash of the issued token. The plaintext is shown once.
@@ -106,17 +108,28 @@ func NewStore(dataDir string) (*Store, error) {
 		failed:    make(map[string]*loginFailure),
 		ephemeral: make(map[string]*ephemeralToken),
 	}
-	if b, err := os.ReadFile(s.path("settings.json")); err == nil {
-		_ = json.Unmarshal(b, &s.settings)
+	if _, err := s.loadJSON("settings.json", &s.settings); err != nil {
+		return nil, err
 	}
-	if b, err := os.ReadFile(s.path("admin.json")); err == nil {
-		var a AdminRecord
-		if json.Unmarshal(b, &a) == nil && a.Hash != "" {
-			s.admin = &a
+	var admin AdminRecord
+	if exists, err := s.loadJSON("admin.json", &admin); err != nil {
+		return nil, err
+	} else if exists {
+		if !validHex(admin.Salt, 16) || !validHex(admin.Hash, 32) {
+			return nil, fmt.Errorf("admin.json: invalid administrator record")
 		}
+		s.admin = &admin
 	}
-	if b, err := os.ReadFile(s.path("tokens.json")); err == nil {
-		_ = json.Unmarshal(b, &s.tokens)
+	if _, err := s.loadJSON("tokens.json", &s.tokens); err != nil {
+		return nil, err
+	}
+	ids, hashes := make(map[string]bool), make(map[string]bool)
+	for _, token := range s.tokens {
+		if token == nil || token.ID == "" || !validHex(token.Hash, 32) || token.ExpiresAt.IsZero() ||
+			token.MaxUses < 0 || token.Used < 0 || ids[token.ID] || hashes[token.Hash] {
+			return nil, fmt.Errorf("tokens.json: invalid token record")
+		}
+		ids[token.ID], hashes[token.Hash] = true, true
 	}
 	if b, err := os.ReadFile(s.path("audit.jsonl")); err == nil {
 		lines := splitLines(string(b))
@@ -131,11 +144,14 @@ func NewStore(dataDir string) (*Store, error) {
 			}
 		}
 	}
-	if b, err := os.ReadFile(s.path("mcp_identity.json")); err == nil {
-		var k MCPIdentity
-		if json.Unmarshal(b, &k) == nil && k.Key != "" {
-			s.mcpKey = &k
+	var identity MCPIdentity
+	if exists, err := s.loadJSON("mcp_identity.json", &identity); err != nil {
+		return nil, err
+	} else if exists {
+		if identity.Key == "" {
+			return nil, fmt.Errorf("mcp_identity.json: invalid identity record")
 		}
+		s.mcpKey = &identity
 	}
 	if s.mcpKey == nil {
 		if err := s.regenerateMCPKeyLocked(); err != nil {
@@ -143,6 +159,31 @@ func NewStore(dataDir string) (*Store, error) {
 		}
 	}
 	return s, nil
+}
+
+// Missing files are expected on first startup. Existing invalid files must not
+// silently reset authentication or rotate the identity key. Do not echo JSON
+// decoder errors: their messages can contain credential fragments.
+func (s *Store) loadJSON(name string, dst any) (bool, error) {
+	b, err := os.ReadFile(s.path(name))
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read %s: %w", name, err)
+	}
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+		return false, fmt.Errorf("%s: invalid null record", name)
+	}
+	if json.Unmarshal(b, dst) != nil {
+		return false, fmt.Errorf("%s: invalid JSON", name)
+	}
+	return true, nil
+}
+
+func validHex(value string, size int) bool {
+	b, err := hex.DecodeString(value)
+	return err == nil && len(b) == size
 }
 
 func (s *Store) regenerateMCPKeyLocked() error {
@@ -182,11 +223,23 @@ func (s *Store) path(name string) string { return filepath.Join(s.dataDir, name)
 
 func writePrivate(path string, data []byte) error {
 	tmp := path + ".tmp." + hex.EncodeToString(randomBytes(6))
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
 		return err
 	}
 	return nil
@@ -224,9 +277,13 @@ func (s *Store) SetupAdmin(password string) error {
 		return errors.New("管理员已初始化")
 	}
 	salt := hex.EncodeToString(randomBytes(16))
-	s.admin = &AdminRecord{Salt: salt, Hash: hashPassword(password, salt), CreatedAt: time.Now()}
-	b, _ := json.Marshal(s.admin)
-	return writePrivate(s.path("admin.json"), b)
+	next := &AdminRecord{Salt: salt, Hash: hashPassword(password, salt), CreatedAt: time.Now()}
+	b, _ := json.Marshal(next)
+	if err := writePrivate(s.path("admin.json"), b); err != nil {
+		return err
+	}
+	s.admin = next
+	return nil
 }
 
 func (s *Store) VerifyAdmin(password string) bool {
@@ -254,14 +311,15 @@ func (s *Store) ChangeAdminPassword(oldPassword, newPassword string) error {
 		return errWrongPassword
 	}
 	salt := hex.EncodeToString(randomBytes(16))
-	s.admin = &AdminRecord{Salt: salt, Hash: hashPassword(newPassword, salt), CreatedAt: s.admin.CreatedAt}
-	b, err := json.Marshal(s.admin)
+	next := &AdminRecord{Salt: salt, Hash: hashPassword(newPassword, salt), CreatedAt: s.admin.CreatedAt}
+	b, err := json.Marshal(next)
 	if err != nil {
 		return err
 	}
 	if err := writePrivate(s.path("admin.json"), b); err != nil {
 		return err
 	}
+	s.admin = next
 	s.sessions = make(map[string]time.Time)
 	return nil
 }
@@ -348,7 +406,7 @@ func (s *Store) CreateToken(label string, ttl, maxUses int) (*TokenRecord, strin
 
 // VerifyToken looks up a plaintext token by hash, checks expiry/uses/revocation,
 // and consumes one use atomically.
-func (s *Store) VerifyToken(plain string) (*TokenRecord, bool) {
+func (s *Store) VerifyToken(plain string) (*TokenRecord, bool, error) {
 	sum := sha256.Sum256([]byte(plain))
 	want := hex.EncodeToString(sum[:])
 	s.mu.Lock()
@@ -358,22 +416,25 @@ func (s *Store) VerifyToken(plain string) (*TokenRecord, bool) {
 			continue
 		}
 		if !rec.Active() {
-			return nil, false
+			return nil, false, nil
 		}
 		rec.Used++
-		_ = s.saveTokensLocked()
+		if err := s.saveTokensLocked(); err != nil {
+			rec.Used--
+			return nil, false, err
+		}
 		copyRec := *rec
-		return &copyRec, true
+		return &copyRec, true, nil
 	}
 	// One-time tokens auto-issued by MCP exist only in memory and are never listed.
 	if e, ok := s.ephemeral[want]; ok {
 		delete(s.ephemeral, want)
 		if time.Now().After(e.Expires) {
-			return nil, false
+			return nil, false, nil
 		}
-		return &TokenRecord{ID: e.ID, Label: "auto", MaxUses: 1, Used: 1}, true
+		return &TokenRecord{ID: e.ID, Label: "auto", MaxUses: 1, Used: 1}, true, nil
 	}
-	return nil, false
+	return nil, false, nil
 }
 
 // IssueEphemeralToken creates a one-time token that never touches the token list or disk.
@@ -420,17 +481,21 @@ func (s *Store) ListTokens() []TokenView {
 	return out
 }
 
-func (s *Store) RevokeToken(id string) bool {
+func (s *Store) RevokeToken(id string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, t := range s.tokens {
 		if t.ID == id {
+			previous := t.Revoked
 			t.Revoked = true
-			_ = s.saveTokensLocked()
-			return true
+			if err := s.saveTokensLocked(); err != nil {
+				t.Revoked = previous
+				return false, err
+			}
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func (s *Store) AddAudit(e AuditEntry) {
@@ -671,19 +736,33 @@ func (s *Store) VerifyMCPKey(plain string) bool {
 func (s *Store) Settings() Settings {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.settings
+	return cloneSettings(s.settings)
+}
+
+func cloneSettings(settings Settings) Settings {
+	settings.TrustedOrigins = append([]TrustedOrigin(nil), settings.TrustedOrigins...)
+	return settings
+}
+
+func (s *Store) saveSettingsLocked(next Settings) error {
+	b, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	if err := writePrivate(s.path("settings.json"), b); err != nil {
+		return err
+	}
+	s.settings = next
+	return nil
 }
 
 // SetAutoIssue toggles automatic one-time token issuance for MCP tool calls.
 func (s *Store) SetAutoIssue(enabled bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.settings.AutoIssue = enabled
-	b, err := json.Marshal(s.settings)
-	if err != nil {
-		return err
-	}
-	return writePrivate(s.path("settings.json"), b)
+	next := cloneSettings(s.settings)
+	next.AutoIssue = enabled
+	return s.saveSettingsLocked(next)
 }
 
 // normalizeOriginHost 统一 Origin 白名单条目为小写 host:port 形式。
@@ -710,12 +789,9 @@ func (s *Store) SetTrustedOrigins(list []TrustedOrigin) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.settings.TrustedOrigins = out
-	b, err := json.Marshal(s.settings)
-	if err != nil {
-		return err
-	}
-	return writePrivate(s.path("settings.json"), b)
+	next := cloneSettings(s.settings)
+	next.TrustedOrigins = out
+	return s.saveSettingsLocked(next)
 }
 
 // AddTrustedOrigin appends an enabled entry; duplicate hosts keep the first entry.
@@ -734,55 +810,40 @@ func (s *Store) AddTrustedOrigin(host string) error {
 	if len(s.settings.TrustedOrigins) >= 20 {
 		return errOriginLimit
 	}
-	s.settings.TrustedOrigins = append(s.settings.TrustedOrigins, TrustedOrigin{Host: host})
-	b, err := json.Marshal(s.settings)
-	if err != nil {
-		return err
-	}
-	return writePrivate(s.path("settings.json"), b)
+	next := cloneSettings(s.settings)
+	next.TrustedOrigins = append(next.TrustedOrigins, TrustedOrigin{Host: host})
+	return s.saveSettingsLocked(next)
 }
 
 // SetTrustedOriginDisabled toggles an entry's Disabled flag by host.
-func (s *Store) SetTrustedOriginDisabled(host string, disabled bool) bool {
+func (s *Store) SetTrustedOriginDisabled(host string, disabled bool) error {
 	host = normalizeOriginHost(host)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.settings.TrustedOrigins {
 		if s.settings.TrustedOrigins[i].Host == host {
-			s.settings.TrustedOrigins[i].Disabled = disabled
-			b, err := json.Marshal(s.settings)
-			if err != nil {
-				return false
-			}
-			if writePrivate(s.path("settings.json"), b) != nil {
-				return false
-			}
-			return true
+			next := cloneSettings(s.settings)
+			next.TrustedOrigins[i].Disabled = disabled
+			return s.saveSettingsLocked(next)
 		}
 	}
-	return false
+	return errOriginMissing
 }
 
 // RemoveTrustedOrigin deletes an entry by host; reports whether it existed.
-func (s *Store) RemoveTrustedOrigin(host string) bool {
+func (s *Store) RemoveTrustedOrigin(host string) error {
 	host = normalizeOriginHost(host)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list := s.settings.TrustedOrigins
 	for i := range list {
 		if list[i].Host == host {
-			s.settings.TrustedOrigins = append(list[:i:i], list[i+1:]...)
-			b, err := json.Marshal(s.settings)
-			if err != nil {
-				return false
-			}
-			if writePrivate(s.path("settings.json"), b) != nil {
-				return false
-			}
-			return true
+			next := cloneSettings(s.settings)
+			next.TrustedOrigins = append(next.TrustedOrigins[:i], next.TrustedOrigins[i+1:]...)
+			return s.saveSettingsLocked(next)
 		}
 	}
-	return false
+	return errOriginMissing
 }
 
 // TrustedOrigins returns a copy of the current Origin allowlist.

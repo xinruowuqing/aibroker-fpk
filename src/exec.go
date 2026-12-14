@@ -24,14 +24,16 @@ type cappedWriter struct {
 }
 
 func (w *cappedWriter) Write(p []byte) (int, error) {
+	n := len(p)
 	remain := w.cap - w.buf.Len()
 	if remain <= 0 {
-		return len(p), nil
+		return n, nil
 	}
 	if len(p) > remain {
 		p = p[:remain]
 	}
-	return w.buf.Write(p)
+	_, _ = w.buf.Write(p)
+	return n, nil
 }
 
 func (w *cappedWriter) String() string { return w.buf.String() }
@@ -47,6 +49,12 @@ func defaultRunCommand(ctx context.Context, command string, timeout time.Duratio
 		cctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		cmd := exec.CommandContext(cctx, "/bin/sh", "-c", command)
+		configureCommand(cmd)
+		cmd.Cancel = func() error {
+			terminateCommand(cmd)
+			return nil
+		}
+		cmd.WaitDelay = 2 * time.Second
 		cmd.Dir = "/root"
 		cmd.Env = []string{
 			"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
