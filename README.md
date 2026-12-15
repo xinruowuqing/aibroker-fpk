@@ -20,7 +20,7 @@ AI 客户端 ──Bearer <MCP 身份密钥>──> /mcp ──> 建立连接（
 ```
 
 - **MCP 身份密钥（长期）**：应用启动时自动生成，在「使用说明」页查看/复制/重新生成。只用于 MCP 传输层认证，**单独拿着它无法执行任何命令**。重新生成后旧密钥立即失效。
-- **临时授权码（短期）**：在「授权码」页生成，带 TTL / 最大使用次数 / 可吊销。每次 `exec_command` 必须带上，服务端校验通过并消耗一次才执行。
+- **临时授权码（短期）**：在「授权码」页生成，带 TTL / 最大使用次数 / 可吊销。默认手动模式下，每次 `exec_command` 必须带上，服务端校验通过并消耗一次才执行。开启自动下发后可省略此参数。
 - 这样轮换临时授权码不需要改 AI 客户端配置；身份密钥泄露也拿不到 root 能力。
 - **只提供 MCP**，不再提供 REST 执行接口。
 
@@ -62,8 +62,8 @@ python build.py --skip-go  # 只重新打包（复用已有二进制）
 产物：
 
 ```
-dist/aibroker-1.1.13-fnos-amd64.fpk
-dist/aibroker-1.1.13-fnos-arm64.fpk
+dist/aibroker-1.1.14-fnos-amd64.fpk
+dist/aibroker-1.1.14-fnos-arm64.fpk
 dist/SHA256SUMS.txt
 ```
 
@@ -104,6 +104,25 @@ dist/SHA256SUMS.txt
 ```
 
 MCP 端点：`http://<飞牛IP>:3078/mcp`，Transport 为 **Streamable HTTP**，header `Authorization: Bearer <MCP 身份密钥>`。协议兼容 2025-06-18 / 2025-03-26 / 2024-11-05，`/mcp` 只提供 POST（GET 405，DELETE 204）。
+
+### AI 如何判断当前传参方式（1.1.14 起）
+
+初始化 `instructions`、`exec_command` 描述和参数说明会明确当前 `manual` / `auto` 模式，并给出对应示例。身份密钥始终用于连接请求头；用户提供的临时授权码只作为 `auth_code` 字符串参数，不能当作连接密钥，也不要拼进 shell 命令。用户已给过授权码时，直接使用原码，不要重复索取。
+
+不确定当前模式、管理员切换了开关或遇到授权错误时，先调用只读工具：
+
+```json
+{
+  "name": "get_connection_info",
+  "arguments": {}
+}
+```
+
+它返回实时的 `auth_mode`、`auth_code_required`、`argument_example` 和执行环境，不执行 shell、不消耗授权次数、不返回任何密钥。手动模式的 `exec_command` 参数为 `{"command":"uptime","auth_code":"<用户提供的临时授权码>"}`；自动模式为 `{"command":"uptime"}`，省略 `auth_code`，不要传 `null`。使用客户端工具接口时直接传参数对象；自行构造 JSON-RPC 时，将它放入 `params.arguments`，不要再次编码为字符串。
+
+授权失败仍使用 MCP `isError` 返回，文本内容为 JSON，包含 `error_code`、当前模式、是否执行和修正提示：`AUTH_CODE_REQUIRED` 表示未传授权码，`AUTH_CODE_INVALID` 表示传入的码无效，`IDENTITY_KEY_AS_AUTH_CODE` 表示误传了连接密钥，`AUTH_STATE_UNAVAILABLE` 表示授权状态写盘失败。所有这些情况均不执行命令；自动模式下显式传入无效码仍然拒绝，AI 不应自动删除无效码以重试。
+
+升级后请重新连接 MCP，刷新客户端缓存的初始化说明和工具列表。运行中切换模式后可用 `get_connection_info` 查询实时状态；若客户端仍按旧 schema 校验参数，也需重新连接。
 
 **自动下发授权码（默认关闭）**：在「授权码」页可开启。开启后 AI 调用 `exec_command` 可省略 `auth_code`，服务端每次调用自动生成一枚**一次性内存令牌**并使用——它不写入 `tokens.json`，不出现在授权码列表、不计入统计，但会记入审计（token ID 以 `auto-` 开头，来源标记为"自动下发"）。传了无效的 `auth_code` 仍会报错，不会静默回退到自动下发。关闭后立即恢复为必须提供 `auth_code`。
 

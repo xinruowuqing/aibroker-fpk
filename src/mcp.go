@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -66,7 +67,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.store.VerifyMCPKey(bearerToken(r)) {
 		w.Header().Set("WWW-Authenticate", "Bearer")
-		http.Error(w, "invalid MCP identity key", http.StatusUnauthorized)
+		http.Error(w, "invalid MCP identity key: Authorization must be Bearer <MCP identity key>. A temporary authorization code belongs in tools/call params.arguments.auth_code, not in this header. Copy the identity key from the admin panel connection configuration.", http.StatusUnauthorized)
 		return
 	}
 
@@ -99,6 +100,7 @@ func writeRPCError(w http.ResponseWriter, id json.RawMessage, code int, message 
 
 func (s *Server) dispatchMCP(ctx context.Context, msg rpcRequest) rpcResponse {
 	base := rpcResponse{JSONRPC: "2.0", ID: msg.ID}
+	autoIssue := s.store.Settings().AutoIssue
 
 	switch msg.Method {
 	case "initialize":
@@ -118,7 +120,7 @@ func (s *Server) dispatchMCP(ctx context.Context, msg rpcRequest) rpcResponse {
 			"serverInfo": map[string]any{
 				"name": "aibroker", "title": "AI Root Broker", "version": appVersion,
 			},
-			"instructions": "此连接使用临时授权码，工具调用等价于在目标设备上以 root 执行命令。请勿泄露授权码。",
+			"instructions": mcpInstructions(autoIssue),
 		}
 		return base
 
@@ -128,45 +130,74 @@ func (s *Server) dispatchMCP(ctx context.Context, msg rpcRequest) rpcResponse {
 
 	case "tools/list":
 		required := []string{"command", "auth_code"}
-		if s.store.Settings().AutoIssue {
+		if autoIssue {
 			required = []string{"command"}
 		}
 		base.Result = map[string]any{"tools": []any{
 			map[string]any{
 				"name":        "exec_command",
 				"title":       "执行 root 命令",
-				"description": "在飞牛设备上以 root 执行一条 shell 命令。通常需要提供临时授权码 auth_code；若面板开启了「自动下发授权码」，auth_code 可省略，服务端会为本次调用生成一次性授权码（不出现在授权码列表，但会记入审计）。",
+				"description": "在目标 fnOS 以 root 执行 /bin/sh -c，工作目录 /root，每次为独立 shell，不保留 cd/export。" + mcpModeGuide(autoIssue) + "\n" + mcpCredentialGuide + " 不确定当前模式时先调用 get_connection_info，不要用执行命令探测。",
 				"inputSchema": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
 						"command": map[string]any{
-							"type": "string", "description": "要执行的 shell 命令",
+							"type": "string", "description": "要执行的 shell 命令字符串，非空且最多 64 KiB。勿在此拼接授权码；多步命令可在同一次调用内组合。",
 						},
 						"auth_code": map[string]any{
-							"type": "string", "description": "临时授权码（面板生成，非 MCP 身份密钥）",
+							"type": "string", "description": mcpModeGuide(autoIssue) + " 此字段接收面板生成、用户提供的临时授权码原文，不加 Bearer，不是 MCP 身份密钥或管理员口令。",
 						},
 						"timeout": map[string]any{
-							"type": "integer", "description": "超时秒数，默认 30，最大 300",
-							"minimum": 1, "maximum": 300,
+							"type": "integer", "description": fmt.Sprintf("超时秒数（整数），省略时为 %d，最大 %d。", int(s.cfg.DefaultTimeout.Seconds()), int(s.cfg.MaxTimeout.Seconds())),
+							"minimum": 1, "maximum": int(s.cfg.MaxTimeout.Seconds()),
 						},
 					},
-					"required": required,
+					"required":             required,
+					"additionalProperties": false,
 				},
+			},
+			map[string]any{
+				"name": "get_connection_info", "title": "查询当前 MCP 授权模式和传参方式",
+				"description": "只读查询当前授权模式 manual/auto、是否必须提供 auth_code、正确 arguments 示例、版本和 shell 执行环境。仅需已配置的 MCP 身份认证；arguments 传 {}，无需临时授权码、不执行命令、不消耗授权次数、不返回密钥或授权码。连接后不确定如何传值、管理员切换模式或收到授权错误时可调用。",
+				"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 			},
 		}}
 		return base
 
 	case "tools/call":
 		var p struct {
-			Name      string `json:"name"`
+			Name      string          `json:"name"`
+			Meta      json.RawMessage `json:"_meta,omitempty"`
 			Arguments struct {
 				Command  string `json:"command"`
 				AuthCode string `json:"auth_code"`
 				Timeout  int    `json:"timeout"`
 			} `json:"arguments"`
 		}
-		if err := json.Unmarshal(msg.Params, &p); err != nil {
-			base.Error = &rpcError{Code: -32602, Message: "invalid params"}
+		decoder := json.NewDecoder(bytes.NewReader(msg.Params))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&p); err != nil {
+			base.Error = &rpcError{Code: -32602, Message: "invalid params: tools/call params must contain name and an arguments JSON object; command and auth_code must be strings, timeout must be an integer. Do not stringify arguments or put auth_code at the top level. Call get_connection_info with arguments {} for current mode and examples."}
+			return base
+		}
+		// json.Unmarshal accepts null for a string/int as a zero value. In auto
+		// mode that would silently turn an explicitly malformed code into no code.
+		var raw struct {
+			Arguments map[string]json.RawMessage `json:"arguments"`
+		}
+		_ = json.Unmarshal(msg.Params, &raw)
+		for _, value := range raw.Arguments {
+			if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+				base.Error = &rpcError{Code: -32602, Message: "invalid params: command/auth_code must be strings and timeout an integer, not null. In auto mode omit auth_code instead of passing null. Call get_connection_info with arguments {} for examples."}
+				return base
+			}
+		}
+		if p.Name == "get_connection_info" {
+			if len(raw.Arguments) != 0 {
+				base.Error = &rpcError{Code: -32602, Message: "get_connection_info takes no arguments; pass arguments {}. Do not send credentials to this query."}
+				return base
+			}
+			base.Result = mcpJSONResult(s.mcpConnectionInfo(autoIssue), false)
 			return base
 		}
 		if p.Name != "exec_command" {
@@ -179,24 +210,25 @@ func (s *Server) dispatchMCP(ctx context.Context, msg rpcRequest) rpcResponse {
 		}
 		authCode := p.Arguments.AuthCode
 		autoIssued := false
-		if authCode == "" && s.store.Settings().AutoIssue {
+		if authCode == "" && !autoIssue {
+			base.Result = mcpAuthFailure(autoIssue, "AUTH_CODE_REQUIRED", "命令未执行：当前为手动授权模式，未收到 arguments.auth_code。若用户已给过临时授权码，请把原码作为 auth_code 字符串传入；只有尚未提供时才向用户索取。不要修改连接的 Authorization 请求头。")
+			return base
+		}
+		if authCode != "" && s.store.VerifyMCPKey(authCode) {
+			base.Result = mcpAuthFailure(autoIssue, "IDENTITY_KEY_AS_AUTH_CODE", "命令未执行：auth_code 中误传了 MCP 身份密钥。身份密钥只放在连接的 Authorization: Bearer 请求头。手动模式请传用户提供的临时授权码；自动模式请省略 auth_code。")
+			return base
+		}
+		if authCode == "" && autoIssue {
 			authCode, _ = s.store.IssueEphemeralToken()
 			autoIssued = true
 		}
 		rec, ok, verifyErr := s.store.VerifyToken(authCode)
 		if verifyErr != nil {
-			base.Result = map[string]any{
-				"content": []any{map[string]any{"type": "text", "text": "授权状态无法持久化，命令未执行，请检查磁盘空间和应用数据目录权限。"}},
-				"isError": true,
-			}
+			base.Result = mcpAuthFailure(autoIssue, "AUTH_STATE_UNAVAILABLE", "授权状态无法持久化，命令未执行，请检查磁盘空间和应用数据目录权限。更换身份密钥或授权码不能解决存储故障。")
 			return base
 		}
 		if !ok {
-			base.Result = map[string]any{
-				"content": []any{map[string]any{"type": "text",
-					"text": "临时授权码 auth_code 缺失、无效、过期、次数用尽或已吊销。请到面板「授权码」页生成新的授权码并作为参数传入；MCP 身份密钥本身不能执行命令。"}},
-				"isError": true,
-			}
+			base.Result = mcpAuthFailure(autoIssue, "AUTH_CODE_INVALID", "命令未执行：已收到 auth_code，但该临时授权码无效、过期、次数用尽或已吊销。请核对用户给出的原码，必要时到面板「授权码」页重新生成。连接身份认证已通过，无需更换 Authorization 身份密钥。即使自动下发已开启，显式提供的无效码也不会回退；不要为绕过此错误而自动删码重试。")
 			return base
 		}
 		source := "manual"
